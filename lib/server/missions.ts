@@ -620,7 +620,7 @@ export function missionReceipts(user: string) {
     ...o,
     receipt: o.receipt ? JSON.parse(o.receipt) : null,
     canWithdraw:
-      o.status === "paid" &&
+      ["paid", "withdrawal_pending"].includes(o.status) &&
       !o.waiver_at &&
       !!o.paid_at &&
       now() <= o.paid_at + MONETIZATION.withdrawalDays * 86400,

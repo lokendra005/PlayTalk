@@ -1,3 +1,4 @@
+import { missionCatalog } from "../lib/server/missions";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -264,4 +265,42 @@ it("long saved messages cannot overflow the local model context window", async (
   expect(context).toBeLessThanOrEqual(2200);
   expect(body.messages.at(-1).content).toHaveLength(500);
   expect(readConversation(user, conversationId).turns).toHaveLength(7);
+});
+
+it("active Mission includes AI practice even with no saved replies", async () => {
+  missionCatalog();
+  const order = randomUUID();
+  run(
+    "INSERT INTO mission_orders(id,user_id,slug,amount,currency,expires,status,created) VALUES(?,?,'france-arrival-sprint',1900,'eur',?,'paid',?)",
+    order,
+    user,
+    now() + 1000,
+    now(),
+  );
+  run(
+    "INSERT INTO enrollments(id,user_id,slug,order_id,starts,deadline) VALUES(?,?,'france-arrival-sprint',?,?,?)",
+    randomUUID(),
+    user,
+    order,
+    now() - 1,
+    now() + 1000,
+  );
+  wallet(user);
+  run(
+    "INSERT INTO credit_entries VALUES(?,?,-3,'test',?,?)",
+    randomUUID(),
+    user,
+    randomUUID(),
+    now(),
+  );
+  const result = await sendTurn(user, input());
+  expect(result.wallet.missionIncluded).toBe(true);
+  expect(result.wallet.available).toBe(0);
+  expect(result.turns).toHaveLength(1);
+  expect(
+    all(
+      "SELECT * FROM credit_entries WHERE user_id=? AND kind='conversation'",
+      user,
+    ),
+  ).toHaveLength(0);
 });

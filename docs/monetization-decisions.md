@@ -10,4 +10,4 @@
 - Existing legacy subscribers retain access. No automated subscription cancellation or monetary conversion.
 - Stripe Tax currently reports pending/missing head_office. There is no business address in the sandbox account. Do not invent one. Explicit MISSION_DEMO_MODE permits only test-key/local draft demonstration without tax calculation or merchant ToS collection; it must never enable live payments. Full-spec automatic-tax and reviewed merchant terms remain required before production.
 - No email provider is configured. Demo confirmations are durably stored and available as owned receipts; do not call them delivered emails.
-- All unmatched seed Missions remain inactive. Sponsor, gift, organization, prior-score evidence and guarantee workflows are deferred and must not be presented as functional.
+- Unmatched seed curricula are not offered or seeded in this timeboxed pilot. They must be added as inactive records when their catalog is introduced. Sponsor, gift, organization, prior-score evidence and guarantee workflows are deferred and must not be presented as functional.

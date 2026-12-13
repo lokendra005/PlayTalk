@@ -338,7 +338,7 @@ export default function WorldHome({
       </main>
       <footer className="wh-footer">
         <span>Little words. Real beginnings.</span>
-        <span>Your progress saves to your account as you go.</span>
+        <span>Your progress saves in this browser as you go.</span>
       </footer>
     </div>
   );

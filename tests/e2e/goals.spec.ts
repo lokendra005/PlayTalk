@@ -132,13 +132,13 @@ test("pricing is deferred without preventing the learning pilot", async ({
 }) => {
   await page.goto("/stories?view=billing");
   await expect(
-    page.getByRole("heading", { name: "Pricing is being updated." }),
+    page.getByRole("heading", { name: "One goal. One Mission. One payment." }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /Buy.*credits/ })).toHaveCount(
     0,
   );
   await expect(
-    page.getByRole("link", { name: "Continue my journey →" }),
+    page.getByRole("link", { name: "France Arrival Sprint · €19 →" }),
   ).toBeVisible();
 });
 
