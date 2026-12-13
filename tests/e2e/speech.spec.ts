@@ -914,6 +914,9 @@ for (const language of [
       "aria-label",
       "Chapter progress 14 percent",
     );
+    await expect(
+      page.getByRole("group", { name: "Walkable story world", exact: true }),
+    ).toHaveAttribute("data-earned", "1");
     await page.screenshot({
       path: `test-results/player-${language.id}.png`,
       fullPage: true,

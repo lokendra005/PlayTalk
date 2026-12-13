@@ -3,6 +3,8 @@ import { useState } from "react";
 import VoxelStorySetting from "./voxel-story-setting";
 import { VoxelPerson } from "./france-world";
 import { project } from "@/lib/france-world";
+import StoryWorld from "./story-world";
+import { storyQuestStops } from "@/content/story-world";
 export function StoryScene({
   title,
   number,
@@ -25,6 +27,8 @@ export function StoryScene({
   locale,
   sceneKey,
   completed,
+  storyId,
+  node,
 }: {
   title: string;
   number: number;
@@ -47,8 +51,11 @@ export function StoryScene({
   locale: string;
   sceneKey: string;
   completed: boolean;
+  storyId: string;
+  node: number;
 }) {
   const [paused, setPaused] = useState(false);
+  const quest = storyQuestStops[Math.max(0, Math.min(6, node))];
   return (
     <div className="story-scene">
       <div className="scene-heading">
@@ -64,13 +71,21 @@ export function StoryScene({
       >
         <VoxelStorySetting art={art} />
         <div className="scene-light" aria-hidden />
+        <StoryWorld
+          storyId={storyId}
+          node={node}
+          completed={completed}
+          paused={paused}
+          speaker={speaker}
+          onTalk={onCharacter}
+        />
         <svg
           className="scene-cast"
           viewBox="200 40 1000 700"
           aria-label="Story characters"
         >
           <g
-            transform={`translate(${project(10, 15).x} ${project(10, 15).y}) scale(1.4)`}
+            transform={`translate(${project(quest.x, quest.y - 1).x} ${project(quest.x, quest.y - 1).y}) scale(.9)`}
           >
             <g
               key={sceneKey + "left"}

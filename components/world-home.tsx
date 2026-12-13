@@ -263,7 +263,7 @@ export default function WorldHome({
                     <h3>{s.title}</h3>
                     <p>{s.hook}</p>
                     <small>
-                      3 chapters · Beginner · All story chapters free
+                      3 walkable levels · Voice quests · Free
                     </small>
                     <Link
                       href={`/stories?edition=${encodeURIComponent(`${s.id}:c1:${language}`)}`}

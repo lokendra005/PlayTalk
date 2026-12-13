@@ -12,6 +12,22 @@
   background: #f8f5ec;
   border-color: #dddcc9;
 }
+.story-app > header nav a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+  min-height: 44px;
+}
+.story-app > header nav a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .story-app > header nav a {
+    font-size: 12px;
+  }
+}
 .story-app .brand-icon {
   background: #345c48;
 }
@@ -272,6 +288,72 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.story-world-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  outline-offset: -4px;
+}
+.story-world-map [data-testid="story-player"] {
+  transition: transform 100ms linear;
+}
+.story-world-controls {
+  position: absolute;
+  z-index: 4;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px;
+  background: #faf9edee;
+  border: 1px solid #c7cfb7;
+  border-radius: 12px;
+}
+.story-world-controls > div:first-child {
+  flex: 1 1 180px;
+}
+.story-world-controls strong,
+.story-world-controls small {
+  display: block;
+}
+.story-world-controls small,
+.story-world-tip {
+  color: #52664f;
+  font-size: 12px;
+}
+.story-walk-buttons {
+  display: flex;
+  gap: 4px;
+}
+.story-world-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+}
+.story-world-controls .story-quest-go {
+  background: #315744;
+  color: #fff9e8;
+}
+.story-world-tip {
+  flex-basis: 100%;
+}
+.story-app .scene-subtitles {
+  pointer-events: none;
+}
+@media (max-width: 520px) {
+  .story-app .cinematic-stage {
+    height: 570px;
+  }
+  .story-world-controls {
+    left: 8px;
+    right: 8px;
+  }
 }
 .story-app .story-stroller {
   animation: story-stroll 10s ease-in-out infinite alternate;

@@ -821,6 +821,9 @@ export default function PlayTalk() {
                 <div className="game-grid">
                   <div className="world-panel">
                     <StoryScene
+                      key={game.id}
+                      storyId={game.storyId}
+                      node={game.node}
                       title={game.title}
                       number={game.number}
                       art={game.sceneArt}
