@@ -192,9 +192,34 @@ export default function MissionOffer({
     let alive = true,
       timer: ReturnType<typeof setTimeout> | undefined;
     let checks = 0;
+    let cancelAttempted = false;
+    const cancelledReturn =
+      !welcome &&
+      new URLSearchParams(window.location.search).get("cancelled") === "1";
     async function load() {
       try {
-        const next = await call<State>(`missions/${slug}`);
+        let next = await call<State>(`missions/${slug}`);
+        if (!alive) return;
+        if (cancelledReturn && !cancelAttempted) {
+          cancelAttempted = true;
+          const open = next.orders.find(
+            (o) => o.slug === slug && o.status === "pending",
+          );
+          if (open) {
+            try {
+              await call("checkout/mission/cancel", { orderId: open.id });
+            } catch (cancelError) {
+              next = await call<State>(`missions/${slug}`);
+              if (
+                next.orders.some(
+                  (o) => o.id === open.id && o.status === "pending",
+                )
+              )
+                throw cancelError;
+            }
+            next = await call<State>(`missions/${slug}`);
+          }
+        }
         if (!alive) return;
         setData(next);
         if (

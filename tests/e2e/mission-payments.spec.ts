@@ -343,3 +343,49 @@ test("restored completed Mission shows authoritative progress without goal conte
     page.getByRole("progressbar", { name: "Mission progress", exact: true }),
   ).toHaveAttribute("value", "6");
 });
+
+test("returning from abandoned Checkout cancels only the owned pending payment", async ({
+  page,
+}) => {
+  let cancelled = false;
+  let input: unknown;
+  await page.route("**/api/missions/france-arrival-sprint", (r) =>
+    r.fulfill({
+      json: {
+        ok: true,
+        data: {
+          ...offer(),
+          orders: [
+            {
+              ...order,
+              status: cancelled ? "cancelled" : "pending",
+              paid_at: null,
+              stripe: null,
+              receipt: null,
+              canWithdraw: false,
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route("**/api/checkout/mission/cancel", (r) => {
+    input = r.request().postDataJSON();
+    cancelled = true;
+    return r.fulfill({ json: { ok: true, data: { cancelled: true } } });
+  });
+  await page.goto("/missions/france-arrival-sprint?cancelled=1");
+  await expect(
+    page.getByText(
+      "Checkout cancelled. No Mission was purchased from that checkout.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Continue my Mission →", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Resume secure checkout", exact: true }),
+  ).toHaveCount(0);
+  expect(input).toEqual({ orderId: order.id });
+});

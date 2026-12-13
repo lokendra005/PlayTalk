@@ -26,4 +26,16 @@ See README **Demo setup** for Adaptive Pricing, dynamic payment methods, Stripe 
 
 ## Verification
 
-Implementation checks and real sandbox results will be recorded here after the final integrated tests. No new human-microphone or real-money validation is implied.
+Actual hosted Stripe sandbox checks completed on an isolated database:
+
+- EUR19 self-purchase unlocked France permanently and displayed Stripe receipt/payment details.
+- All six France checkpoints completed. Random speech transcripts were rejected; beginner near matches and retries passed. Completion created one customer-restricted25% promotion with one redemption and180day expiry. Historical wallet records were unchanged.
+- A subsequent DELF gift checkout automatically applied the promotion: EUR19 base, EUR4.75 discount, EUR14.25 paid. A fresh browser redeemed its gift once; another guest received409 when attempting the same code.
+- Email plus order reference restored France in a fresh browser. Wrong email failed; repeating the successful restore created no duplicate access grant.
+- A further unwaived DELF self-purchase paid EUR19 with no reused promotion. The UI withdrawal produced one successful EUR19 Stripe refund. Buyer DELF access was revoked; the independently paid gift recipient retained DELF access, and original/restored France access remained active.
+- The signed refund event was processed, and replay returned duplicate without issuing another refund. The retained original sandbox subscription stayed active and was not scheduled for cancellation.
+- Targeted Mission, webhook and legacy billing tests passed, including customerless expiry, async failure, authoritative paid state winning over a late failure event, metadata mismatch rejection, refund revocation and promotion retries.
+
+These are sandbox payments and supplied speech-transcript checks. No real money or new human-microphone accuracy validation is implied. Dashboard-dependent local payment methods and actual localized presentment require separate account-eligible testing.
+
+Final integrated validation: build, typecheck and lint passed;307 unit tests passed across21files.126 distinct browser checks passed across the full run and targeted reruns;17 hardware/recognizer checks were skipped. All nine final payment UI cases passed, including cancelled returns, restored6/6 progress and separate tax/presentment currencies. Online backups of22 local databases preceded additive schema8 deployment; historical users, AI-credit and wallet rows were retained. Stripe Tax remains disabled until merchant setup is complete; email sending and optional team checkout are not enabled.
