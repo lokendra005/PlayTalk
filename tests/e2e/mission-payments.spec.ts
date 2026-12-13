@@ -262,6 +262,9 @@ test("Eligible withdrawal displays Stripe refund status after a refresh", async 
   await expect(
     page.getByText("Status: withdrawn", { exact: true }),
   ).toBeVisible();
+  await page
+    .getByText("Powered by Stripe · payment details", { exact: true })
+    .click();
   await expect(
     page.getByRole("region", { name: "Powered by Stripe" }),
   ).toContainText("pending");

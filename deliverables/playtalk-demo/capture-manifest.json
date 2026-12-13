@@ -1,0 +1,71 @@
+{
+  "duration": 131.474001,
+  "resolution": "1920x1080",
+  "fps": 30,
+  "voice": "Daniel (Enhanced), local synthetic English narration",
+  "sources": [
+    {
+      "id": "01-welcome",
+      "start": 0,
+      "duration": 13.5,
+      "narrationDuration": 8.627729,
+      "capture": "title over actual-app capture"
+    },
+    {
+      "id": "02-goal",
+      "start": 13.5,
+      "duration": 15.001999999999999,
+      "narrationDuration": 13.402,
+      "capture": "actual app still capture"
+    },
+    {
+      "id": "03-first-words",
+      "start": 28.502,
+      "duration": 14.484542,
+      "narrationDuration": 12.884542,
+      "capture": "actual app motion capture"
+    },
+    {
+      "id": "04-city",
+      "start": 42.986542,
+      "duration": 15.774479,
+      "narrationDuration": 14.174479,
+      "capture": "actual app motion capture"
+    },
+    {
+      "id": "05-practice",
+      "start": 58.761021,
+      "duration": 15.094396,
+      "narrationDuration": 13.494396,
+      "capture": "actual app still capture"
+    },
+    {
+      "id": "06-mission",
+      "start": 73.855417,
+      "duration": 15.994396,
+      "narrationDuration": 14.394396,
+      "capture": "actual app still capture"
+    },
+    {
+      "id": "07-receipt",
+      "start": 89.849813,
+      "duration": 14.056063,
+      "narrationDuration": 12.456063,
+      "capture": "actual app still capture"
+    },
+    {
+      "id": "08-reward",
+      "start": 103.90587599999999,
+      "duration": 14.068125,
+      "narrationDuration": 12.468125,
+      "capture": "actual app still capture"
+    },
+    {
+      "id": "09-close",
+      "start": 117.97400099999999,
+      "duration": 13.5,
+      "narrationDuration": 10.231792,
+      "capture": "title over actual-app capture"
+    }
+  ]
+}

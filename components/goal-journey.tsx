@@ -13,32 +13,34 @@ import { sceneArt } from "@/lib/art";
 import type { readMission } from "@/lib/server/goals";
 type Mission = ReturnType<typeof readMission>;
 export function GoalPricing() {
+  const goal = useGoal();
   return (
     <section className="goal-exam-note">
       <h2>One goal. One Mission. One payment.</h2>
+      <p>Choose your country. Compare Free, Sprint and Core plans.</p>
       <p>
-        Try the scout free. Buy your Mission once and keep its guided
-        checkpoints and AI practice forever. Daily fair-use limit.
-      </p>
-      <p>
-        <Link href="/missions/france-arrival-sprint">
-          France Arrival Sprint · €19 →
-        </Link>
-      </p>
-      <p>
-        <Link href="/missions/delf-a1-starter">
-          DELF A1 Starter Sprint · €19 →
+        <Link href={`/pricing?locale=${goal?.data.profile?.locale || "fr-FR"}`}>
+          Explore Missions & pricing →
         </Link>
       </p>
       <Link href="/account/withdraw">Rewards & receipts →</Link>
     </section>
   );
 }
-export function GoalOverview() {
+export function GoalOverview({ compact = false }: { compact?: boolean }) {
   const g = useGoal(),
     a = useAccount();
   if (!g?.data.profile) return null;
   const p = g.data.profile;
+  if (compact)
+    return (
+      <section className="goal-overview goal-overview-compact">
+        <span>
+          {languages[p.locale].name} · {goalOptions[p.goal].title}
+        </span>
+        <button onClick={g.edit}>Change my goal</button>
+      </section>
+    );
   return (
     <section className="goal-overview">
       <div>
@@ -163,11 +165,12 @@ export default function GoalJourney() {
           </Link>
           <Link href="/stories?view=stories">Stories</Link>
           <Link href="/conversations">AI practice</Link>
+          <Link href={`/pricing?locale=${p.locale}`}>Missions & pricing</Link>
           <Link href="/stories?view=settings">Account</Link>
         </nav>
       </header>
       <main className="goal-main" id="journey-main">
-        <GoalOverview />
+        <GoalOverview compact />
         {error && (
           <div role="alert" className="goal-alert">
             <p>{error}</p>
@@ -210,9 +213,9 @@ export default function GoalJourney() {
               Try my situation →
             </Link>
             <p>
-              Complete structured packs are currently available only for France
-              travel and DELF A1 starter preparation. No paid pack for this goal
-              is advertised as complete.
+              <Link href={`/pricing?locale=${p.locale}`}>
+                Explore guided Missions in {languages[p.locale].name} →
+              </Link>
             </p>
             {p.goal === "exam" && (
               <>
@@ -272,8 +275,8 @@ export default function GoalJourney() {
                   </h1>
                   <p>
                     {tab === "travel"
-                      ? "Arrive, find your way, settle in and meet Noé. Each mission builds on the last."
-                      : "Work through original reading, listening, writing and speaking exercises, then a short four-task checkpoint."}
+                      ? "Start with hello. Build towards your first day in France."
+                      : "Practise four skills, then try a short checkpoint."}
                   </p>
                 </div>
                 <div className="goal-progress">
@@ -430,9 +433,6 @@ export default function GoalJourney() {
                           </>
                         ) : (
                           <>
-                            <p>
-                              <strong>{active.prompt}</strong>
-                            </p>
                             {active.choices ? (
                               <div className="goal-answer-choices">
                                 {active.choices.map((c, index) => (
@@ -519,11 +519,6 @@ export default function GoalJourney() {
                             </button>
                           </>
                         )}
-                        <small>
-                          Authored practice is included. Speech matching
-                          supports beginner pronunciation; opening help stays
-                          recorded.
-                        </small>
                       </div>
                     </>
                   ) : (
@@ -539,10 +534,7 @@ export default function GoalJourney() {
                           ? "A first hello can open a city."
                           : "Find your starting point."}
                       </h2>
-                      <p>
-                        Choose your first mission. The preview is free, with
-                        English help and patient retries.
-                      </p>
+                      <p>Your first lesson is free. Take your time.</p>
                       <button
                         className="primary"
                         onClick={() =>
@@ -557,29 +549,26 @@ export default function GoalJourney() {
                   )}
                 </div>
               </div>
-              <p className="goal-note">
-                Your first scout is free. A one-time Mission unlocks the
-                remaining checkpoints forever, with AI practice included and a
-                daily fair-use limit.
-              </p>
               {tab === "exam" && (
                 <aside className="goal-exam-note">
-                  <h2>Prepare for the exam. Know what the proof means.</h2>
-                  <p>
-                    This is an original A1 starter workshop and short practice
-                    checkpoint, not a full-length official mock or a complete
-                    accredited course. PlayTalk does not issue DELF diplomas,
-                    guarantee a pass or establish study/work/visa eligibility.
-                    Exam registration and fees are separate.
-                  </p>
-                  <p>{examSources["fr-FR"].note}</p>
-                  <a
-                    href={examSources["fr-FR"].url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Official DELF A1 format and sample materials ↗
-                  </a>
+                  <details className="goal-secondary">
+                    <summary>About DELF A1 practice</summary>
+                    <p>
+                      This is an original A1 starter workshop and short practice
+                      checkpoint, not a full-length official mock or a complete
+                      accredited course. PlayTalk does not issue DELF diplomas,
+                      guarantee a pass or establish study/work/visa eligibility.
+                      Exam registration and fees are separate.
+                    </p>
+                    <p>{examSources["fr-FR"].note}</p>
+                    <a
+                      href={examSources["fr-FR"].url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Official DELF A1 format and sample materials ↗
+                    </a>
+                  </details>
                   {list.every((m) => done(m.id)) && (
                     <div className="goal-record">
                       <h3>A1 starter practice completed</h3>
@@ -601,13 +590,13 @@ export default function GoalJourney() {
             </section>
           </>
         )}
-        <GoalPricing />
+        <details className="goal-secondary">
+          <summary>Mission options & rewards</summary>
+          <GoalPricing />
+        </details>
         <section className="goal-next-world">
           <h2>Keep the story alive.</h2>
-          <p>
-            Your free city journey and stories are still here. Use the language
-            you practise to help a neighbourhood’s lantern festival.
-          </p>
+          <p>Use your new words in the free city adventure.</p>
           <Link href="/france">Enter The Lantern Promise →</Link>
           <Link href="/stories?view=stories">Explore free stories →</Link>
         </section>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { call } from "@/lib/client-api";
 import { useGoal } from "./goal-gate";
 import { MONETIZATION } from "@/config/monetization";
+import { languages, type Locale } from "@/lib/locales";
 
 type Reward = {
   id: string;
@@ -49,7 +50,20 @@ type State = {
     goal: "travel" | "exam";
     amount: number;
     currency: string;
+    locale?: Locale;
+    tier?: "sprint" | "core";
+    country?: string;
+    language?: string;
+    summary?: string;
+    source?: "goal" | "story";
   };
+  plan?: {
+    id: string;
+    title: string;
+    skill: string;
+    href: string;
+    completed: boolean;
+  }[];
   checkpoints: string[];
   completedCheckpoints?: number;
   enrollment: {
@@ -76,6 +90,7 @@ function Header() {
       </Link>
       <nav aria-label="Mission navigation">
         <Link href="/journey">My journey</Link>
+        <Link href="/pricing">Missions & pricing</Link>
         <Link href="/account/withdraw">Rewards & receipts</Link>
       </nav>
     </header>
@@ -87,7 +102,7 @@ function Rewards({ rewards }: { rewards: Reward[] }) {
       <h2>Your finisher rewards</h2>
       <p>Finish a Mission → 25% off your next one, issued by Stripe.</p>
       {rewards.length === 0 && (
-        <p>Your reward appears here when you finish your first Mission.</p>
+        <p>Finish your first Mission to unlock a reward.</p>
       )}
       {rewards.map((r) => (
         <div key={r.id}>
@@ -97,9 +112,7 @@ function Rewards({ rewards }: { rewards: Reward[] }) {
               ? "Used"
               : `${r.percent}% off your next eligible Mission · expires ${new Date(r.expires * 1000).toLocaleDateString()}`}
           </p>
-          {!r.used && r.code && (
-            <p>Applied automatically at your next eligible checkout.</p>
-          )}
+          {!r.used && r.code && <p>Applied automatically at checkout.</p>}
         </div>
       ))}
     </section>
@@ -146,7 +159,7 @@ function GiftCode({ order }: { order: Order }) {
   return (
     <section className="goal-exam-note">
       <h3>Your gift is ready</h3>
-      <p>Share this single-use code with your recipient.</p>
+      <p>Share this single-use code.</p>
       <strong>{order.gift.code}</strong>
       <p>
         <a href={order.gift.link} style={{ overflowWrap: "anywhere" }}>
@@ -156,11 +169,9 @@ function GiftCode({ order }: { order: Order }) {
       <p>
         {order.gift.redeemed
           ? "This gift has been redeemed."
-          : "The recipient chooses when to start and accepts the access terms when redeeming."}
+          : "Recipient chooses when to start."}
       </p>
-      <p className="goal-note">
-        Email delivery is off in this sandbox. Share the link yourself.
-      </p>
+      <p className="goal-note">Sandbox: share the link yourself.</p>
     </section>
   );
 }
@@ -222,6 +233,8 @@ export default function MissionOffer({
         }
         if (!alive) return;
         setData(next);
+        if (new URLSearchParams(window.location.search).get("gift") === "1")
+          setGifting(true);
         if (
           welcome &&
           checks++ < 5 &&
@@ -262,16 +275,23 @@ export default function MissionOffer({
       setBusy(false);
     }
   }
-  async function enter() {
+  async function enter(href?: string) {
     setBusy(true);
     try {
       await call("goals", {
         goal: data!.mission.goal,
-        locale: "fr-FR",
+        locale: data!.mission.locale || "fr-FR",
         level: goal?.data.profile?.level || "new",
       });
       await goal?.refresh();
-      router.push("/journey");
+      router.push(
+        href ||
+          (data!.mission.source === "story"
+            ? data!.plan?.find((p) => !p.completed)?.href ||
+              data!.plan?.[0]?.href
+            : undefined) ||
+          "/journey",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -295,21 +315,33 @@ export default function MissionOffer({
       <main className="goal-main">
         <section className="goal-overview">
           <div>
-            <span className="eyebrow">A REAL REASON TO SPEAK · FRANCE</span>
+            <span className="eyebrow">
+              {data?.mission.country || "YOUR MISSION"} ·{" "}
+              {data?.mission.tier === "core" ? "CORE" : "SPRINT"}
+            </span>
             <h1>{m?.title || "Finding your Mission…"}</h1>
             <p>
-              {slug === "france-arrival-sprint"
-                ? "From your first bonjour to finding your way, checking in and ordering at a café."
-                : "Build your foundation with reading, listening, writing and speaking practice."}
+              {data?.mission.summary ||
+                (slug === "france-arrival-sprint"
+                  ? "From bonjour to your first day in France."
+                  : slug === "delf-a1-starter"
+                    ? "Build your French across four skills."
+                    : "A guided plan for your next adventure.")}
             </p>
           </div>
           <Image
             src={
-              slug === "france-arrival-sprint"
-                ? "/art/story/airport.webp"
-                : "/art/story/reading.webp"
+              data?.mission.source === "story"
+                ? "/art/story/city.webp"
+                : slug === "france-arrival-sprint"
+                  ? "/art/story/airport.webp"
+                  : "/art/story/reading.webp"
             }
-            alt="Your French journey"
+            alt={
+              data?.mission.locale
+                ? `Your ${data.mission.language || languages[data.mission.locale].name} journey`
+                : "Your learning journey"
+            }
             width={260}
             height={175}
             style={{ objectFit: "cover", borderRadius: 18 }}
@@ -336,7 +368,7 @@ export default function MissionOffer({
                       : `${money(m.amount, m.currency)} one-time`}
               </h2>
               <p>
-                {data.checkpoints.length} guided checkpoints · English hints ·
+                {data.checkpoints.length} checkpoints · English hints ·
                 beginner-friendly speaking.
               </p>
               <p>
@@ -348,8 +380,7 @@ export default function MissionOffer({
               </p>
               {data.demo && (
                 <p className="goal-note">
-                  Stripe sandbox · use test payment details. No real money is
-                  charged.
+                  Stripe sandbox · test payments only.
                 </p>
               )}
               {last && ["cancelled", "expired"].includes(last.status) && (
@@ -409,10 +440,6 @@ export default function MissionOffer({
                 >
                   {!gifting && (
                     <>
-                      <p>
-                        Try the first scout lesson free. Your progress counts
-                        when you unlock this Mission.
-                      </p>
                       <Link href="/journey">Try the free scout →</Link>
                       <label className="goal-radio">
                         <input
@@ -423,8 +450,8 @@ export default function MissionOffer({
                         <span>{data.waiver.text}</span>
                       </label>
                       <p className="goal-note">
-                        Leave unchecked to start after 14 days, with withdrawal
-                        available during that period.
+                        Unchecked: start after 14 days. Withdraw during that
+                        period.
                       </p>
                     </>
                   )}
@@ -451,9 +478,8 @@ export default function MissionOffer({
                         />
                       </label>
                       <p>
-                        The recipient gets permanent Mission access after
-                        redeeming the code and choosing their access terms.
-                        Email delivery is off; you’ll receive a link to share.
+                        A permanent Mission. You’ll get a single-use link to
+                        share.
                       </p>
                     </fieldset>
                   )}
@@ -495,7 +521,7 @@ export default function MissionOffer({
               )}
               <p>
                 <Link href="/account/withdraw">
-                  Rewards, receipts & restore a purchase →
+                  Rewards, receipts & restore →
                 </Link>
               </p>
               <button disabled={busy} onClick={() => void refresh()}>
@@ -507,6 +533,24 @@ export default function MissionOffer({
                 <StripePanel order={paid} />
                 <GiftCode order={paid} />
               </>
+            )}
+            {data.access && !!data.plan?.length && (
+              <section className="goal-exam-note">
+                <h2>Your guided plan</h2>
+                <ol className="mission-plan">
+                  {data.plan.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        disabled={busy}
+                        onClick={() => void enter(p.href)}
+                      >
+                        {p.completed ? "✓ " : ""}
+                        {p.title} <small>· {p.skill}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             )}
             {e?.status === "completed" && <Rewards rewards={data.rewards} />}
           </>
@@ -554,10 +598,7 @@ export function RewardsReceipts() {
       <Header />
       <main className="goal-main">
         <h1>Rewards & receipts</h1>
-        <p>
-          Pay once, keep your Mission forever. AI practice included with a daily
-          fair-use limit.
-        </p>
+        <p>Your purchases, rewards and saved payment details.</p>
         {error && (
           <p role="alert" className="goal-alert">
             {error}
@@ -566,10 +607,7 @@ export function RewardsReceipts() {
         {data && <Rewards rewards={data.rewards} />}
         <section className="goal-exam-note">
           <h2>Restore a purchase</h2>
-          <p>
-            Use the checkout email and the last eight characters of your Stripe
-            order reference to restore your Mission in this browser.
-          </p>
+          <p>Use your checkout email and eight-character order reference.</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -615,7 +653,8 @@ export function RewardsReceipts() {
               <h3>{o.receipt?.mission || o.slug}</h3>
               <p>Status: {o.status}</p>
               {o.receipt && (
-                <>
+                <details className="goal-secondary">
+                  <summary>Purchase terms</summary>
                   <p>{o.receipt.reward}</p>
                   <p>{o.receipt.guarantee}</p>
                   <p>
@@ -623,9 +662,12 @@ export function RewardsReceipts() {
                       ? `${o.receipt.waiver} Accepted ${new Date((o.receipt.waiverAt || 0) * 1000).toLocaleString()}`
                       : "Immediate access waiver not given."}
                   </p>
-                </>
+                </details>
               )}
-              <StripePanel order={o} />
+              <details className="goal-secondary">
+                <summary>Powered by Stripe · payment details</summary>
+                <StripePanel order={o} />
+              </details>
               <GiftCode order={o} />
               {o.canWithdraw && (
                 <button
@@ -646,15 +688,9 @@ export function RewardsReceipts() {
           ))
         )}
         <p className="goal-note">
-          Confirmation email delivery is off in this sandbox. Save your Stripe
-          receipt and order reference.
+          Sandbox: save your receipt and reference; email is off.
         </p>
-        <Link href="/missions/france-arrival-sprint">
-          France Arrival Sprint →
-        </Link>
-        <p>
-          <Link href="/missions/delf-a1-starter">DELF A1 Starter Sprint →</Link>
-        </p>
+        <Link href="/pricing">Find your next Mission →</Link>
       </main>
     </div>
   );
@@ -690,10 +726,7 @@ export function RedeemMission({ initialCode = "" }: { initialCode?: string }) {
       <main className="goal-main">
         <section className="goal-exam-note">
           <h1>A Mission, just for you.</h1>
-          <p>
-            Redeem your single-use gift code to unlock this Mission permanently
-            in your browser.
-          </p>
+          <p>Your gift. Your Mission. Yours forever.</p>
           {error && (
             <p role="alert" className="goal-alert">
               {error}
@@ -725,8 +758,8 @@ export function RedeemMission({ initialCode = "" }: { initialCode?: string }) {
               <span>{MONETIZATION.waiverText}</span>
             </label>
             <p>
-              Leave unchecked to start after 14 days. The buyer’s eligible
-              withdrawal remains available during that period.
+              Unchecked: start after 14 days. Buyer withdrawal rights still
+              apply.
             </p>
             <button className="primary" disabled={busy}>
               {busy ? "Redeeming your Mission…" : "Redeem my Mission"}

@@ -239,7 +239,7 @@ it("uses dynamic hosted one-time checkout, configurable tax, and preserves unwai
   expect(b.payment_intent_data?.capture_method).not.toBe("manual");
   expect(b.billing_address_collection).toBe("auto");
   expect(b.automatic_tax).toEqual({ enabled: false });
-  expect(b.adaptive_pricing?.enabled).not.toBe(false);
+  expect(b.adaptive_pricing).toEqual({ enabled: true });
   expect(b.customer).toBe("cus_" + user);
   expect(b.line_items[0].price_data.unit_amount).toBe(1900);
   expect(key.idempotencyKey).toBe(`order:${order().id}:checkout:v2`);
@@ -526,4 +526,22 @@ it("an existing completed paid Mission can receive the new Stripe reward without
       user,
     )?.remaining,
   ).toBe(500);
+});
+
+it.each([
+  ["japan-in-21-days", 2900],
+  ["spain-story-core", 5900],
+  ["germany-story-core", 5900],
+  ["japan-story-core", 5900],
+  ["france-story-core", 5900],
+] as const)("Stripe uses the catalog price for %s", async (slug, amount) => {
+  await checkoutMission(user, { ...input(), missionSlug: slug });
+  const [body] = mock.create.mock.calls[0];
+  expect(body.line_items[0].price_data.unit_amount).toBe(amount);
+  expect(body.line_items[0].price_data.currency).toBe("eur");
+  expect(body.mode).toBe("payment");
+  expect(body.adaptive_pricing).toEqual({ enabled: true });
+  expect(body.line_items[0].price_data.product_data.description).toContain(
+    "Yours forever",
+  );
 });

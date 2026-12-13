@@ -16,3 +16,9 @@ public/audio/
 *.sqlite-wal
 # Local financial verification includes retained provider identifiers.
 docs/TEST_RESULTS.md
+# Rendered demo media is delivered locally; keep repository source-only.
+/deliverables/playtalk-demo/*.wav
+/deliverables/playtalk-demo/*.aiff
+/deliverables/playtalk-demo/*.jpg
+/deliverables/playtalk-demo/*.mp4
+/deliverables/playtalk-demo/0*.txt

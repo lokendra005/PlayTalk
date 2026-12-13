@@ -83,10 +83,7 @@ export default function GoalGate({
         <main className="goal-onboarding-form">
           <span className="eyebrow">YOUR PERSONAL STARTING POINT</span>
           <h2>Let’s make this useful, {name}.</h2>
-          <p>
-            Choose a goal. We’ll start with the basics and build towards the
-            situations you actually need.
-          </p>
+          <p>Choose a goal. Start with hello.</p>
           {error && <p role="alert">{error}</p>}
           <form
             onSubmit={(e) => {
@@ -126,21 +123,23 @@ export default function GoalGate({
             </label>
             <fieldset>
               <legend>What brings you here?</legend>
-              {goalIds.map((id) => (
-                <label className="goal-radio" key={id}>
-                  <input
-                    type="radio"
-                    name="goal"
-                    value={id}
-                    checked={goal === id}
-                    onChange={() => setGoal(id)}
-                  />
-                  <span>
-                    <strong>{goalOptions[id].title}</strong>
-                    <small>{goalOptions[id].detail}</small>
-                  </span>
-                </label>
-              ))}
+              <div className="goal-options">
+                {goalIds.map((id) => (
+                  <label className="goal-radio" key={id}>
+                    <input
+                      type="radio"
+                      name="goal"
+                      value={id}
+                      checked={goal === id}
+                      onChange={() => setGoal(id)}
+                    />
+                    <span>
+                      <strong>{goalOptions[id].title}</strong>
+                      {goal === id && <small>{goalOptions[id].detail}</small>}
+                    </span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <label>
               Your starting point
@@ -152,19 +151,22 @@ export default function GoalGate({
                 <option value="basics">I know some basics</option>
               </select>
             </label>
-            {goal === "exam" && (
+            <details className="goal-secondary">
+              <summary>About this pilot</summary>
               <p className="goal-note">
-                {examSources[locale].name}:{" "}
-                {locale === "fr-FR"
-                  ? "A1 starter preparation is available. A1 is a foundation, not proof of admission or work eligibility."
-                  : "You can explore role-play and official exam information; a complete prep pack is not offered yet."}
+                Guided story Missions cover French, Spanish, German and
+                Japanese. France travel and DELF A1 starter add specialist
+                practice. No subscription.
               </p>
-            )}
-            <p className="goal-note">
-              The complete structured pilot is France travel + DELF A1 starter
-              preparation. Other goals have personalised AI role-play previews.
-              No monthly subscription.
-            </p>
+              {goal === "exam" && (
+                <p className="goal-note">
+                  {examSources[locale].name}:{" "}
+                  {locale === "fr-FR"
+                    ? "A1 starter practice, not an official certificate or admission requirement."
+                    : "Role-play and official exam information are available; a complete preparation course is not offered yet."}
+                </p>
+              )}
+            </details>
             <button className="primary" disabled={busy}>
               {busy ? "Saving your plan…" : "Build my journey · start free"}
             </button>
@@ -179,6 +181,8 @@ export default function GoalGate({
             )}
           </form>
           <p>
+            <Link href={`/pricing?locale=${locale}`}>Missions & pricing →</Link>
+            {" · "}
             <Link href="/account/withdraw">Restore a purchase →</Link>
           </p>
         </main>

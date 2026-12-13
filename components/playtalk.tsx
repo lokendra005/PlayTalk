@@ -590,7 +590,7 @@ export default function PlayTalk() {
           >
             My phrasebook
           </button>
-          <button onClick={() => navigate("billing")}>Billing</button>
+          <Link href={`/pricing?locale=${locale}`}>Missions & pricing</Link>
         </nav>
         <button
           className="profile"
@@ -632,9 +632,9 @@ export default function PlayTalk() {
                       Reload saved game
                     </button>
                   )}
-                  <button onClick={() => navigate("billing")}>
-                    Open billing
-                  </button>
+                  <Link href={`/pricing?locale=${locale}`}>
+                    Missions & pricing →
+                  </Link>
                   {!!catalog.length && (
                     <button onClick={() => navigate("stories")}>
                       Back to stories
@@ -1445,18 +1445,13 @@ export default function PlayTalk() {
                   YOUR GOAL. YOUR PACE. NO MONTHLY PLAN.
                 </span>
                 <h1>Pay for the practice you need.</h1>
-                <p>
-                  Buy a Mission once and keep it forever. AI practice is
-                  included with a daily fair-use limit. Your city journey and
-                  story chapters stay free.
-                </p>
+                <p>Missions are yours forever. Stories stay free.</p>
                 <GoalPricing />
                 {billing?.subscription && (
                   <aside className="goal-exam-note">
                     <p>
-                      You have an earlier sandbox plan on this account. New
-                      subscriptions are no longer offered. Its existing renewal
-                      setting has not been changed automatically.
+                      Your earlier sandbox plan keeps its current renewal
+                      setting. New subscriptions are closed.
                     </p>
                     <button
                       disabled={busy || verifying}

@@ -2483,22 +2483,24 @@ footer > span:last-child {
   letter-spacing: -2px;
 }
 .goal-onboarding-form {
-  padding: 58px 9%;
+  padding: 30px 8%;
   align-self: center;
   max-width: 720px;
 }
 .goal-onboarding-form h2 {
   font:
-    36px/1.15 Georgia,
+    32px/1.15 Georgia,
     serif;
+  margin: 10px 0;
 }
 .goal-onboarding-form > p {
-  line-height: 1.65;
+  margin: 8px 0 16px;
+  line-height: 1.5;
 }
 .goal-onboarding-form label:not(.goal-radio) {
   display: grid;
-  gap: 8px;
-  margin: 20px 0;
+  gap: 4px;
+  margin: 14px 0;
 }
 .goal-onboarding-form select {
   width: 100%;
@@ -2509,11 +2511,32 @@ footer > span:last-child {
 .goal-onboarding-form fieldset {
   padding: 0;
   border: 0;
-  margin: 25px 0;
+  margin: 16px 0;
 }
 .goal-onboarding-form legend {
   font-weight: 600;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
+}
+.goal-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.goal-options .goal-radio {
+  margin: 0;
+  min-height: 58px;
+  padding: 10px 12px;
+  gap: 10px;
+}
+.goal-options .goal-radio:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.goal-options .goal-radio input {
+  min-height: 18px;
+}
+.goal-options .goal-radio small {
+  font-size: 11px;
+  line-height: 1.35;
 }
 .goal-radio {
   display: flex;
@@ -3078,5 +3101,262 @@ footer > span:last-child {
   }
   .goal-overview h2 {
     font-size: 25px;
+  }
+}
+
+/* Secondary explanations stay available without crowding the next action. */
+.goal-secondary {
+  margin: 18px 0;
+  color: #596253;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.goal-secondary > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.goal-secondary > summary:focus-visible {
+  outline: 2px solid #9d4c35;
+  outline-offset: 4px;
+}
+.goal-secondary .goal-exam-note {
+  margin: 12px 0;
+}
+.goal-overview-compact {
+  padding: 12px 0;
+  margin-bottom: 18px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.goal-overview-compact button {
+  margin-left: auto;
+}
+
+@media (max-width: 520px) {
+  .goal-options {
+    grid-template-columns: 1fr;
+  }
+  .goal-onboarding-form {
+    padding: 26px 22px;
+  }
+  .goal-onboarding-form h2 {
+    font-size: 28px;
+  }
+  .goal-options .goal-radio {
+    min-height: 54px;
+  }
+}
+
+.pricing-intro {
+  padding: 22px 0 32px;
+}
+.pricing-intro h1 {
+  font:
+    clamp(38px, 5vw, 64px)/1.05 Georgia,
+    serif;
+  letter-spacing: -1.8px;
+  margin: 16px 0;
+}
+.pricing-intro p,
+.pricing-honesty {
+  color: #64705f;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.pricing-destinations {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.pricing-destinations button {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  column-gap: 10px;
+  text-align: left;
+  padding: 14px 16px;
+  background: #fffdf8;
+  border: 1px solid #d9dccf;
+}
+.pricing-destinations button > span {
+  grid-row: span 2;
+  align-self: center;
+  color: #9d4c35;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pricing-destinations button small {
+  font-size: 12px;
+  color: #64705f;
+}
+.pricing-destinations button[aria-pressed="true"] {
+  background: #263f33;
+  color: white;
+  border-color: #263f33;
+}
+.pricing-destinations button[aria-pressed="true"] span,
+.pricing-destinations button[aria-pressed="true"] small {
+  color: #dfecdc;
+}
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.pricing-plan {
+  min-width: 0;
+  background: #fffdf8;
+  border: 1px solid #d9dccf;
+  border-radius: 10px;
+  padding: 26px 22px;
+  display: flex;
+  flex-direction: column;
+}
+.pricing-plan h2 {
+  font:
+    30px Georgia,
+    serif;
+  margin: 12px 0 20px;
+}
+.pricing-amount {
+  font:
+    36px Georgia,
+    serif;
+  margin: 0 0 8px;
+}
+.pricing-period {
+  min-height: 37px;
+  color: #64705f;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pricing-plan ul {
+  padding-left: 17px;
+  margin: 24px 0;
+  flex: 1;
+}
+.pricing-plan li {
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 10px 0;
+}
+.pricing-plan-featured {
+  border: 2px solid #9d4c35;
+  padding: 25px 21px;
+}
+.pricing-cta {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+.pricing-coming {
+  font:
+    25px Georgia,
+    serif;
+  margin: 0 0 10px;
+}
+.pricing-plan-soon {
+  background: #eeeee7;
+}
+.pricing-starter {
+  color: #715036;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 14px;
+}
+.pricing-honesty {
+  max-width: 850px;
+  margin: 22px 0 36px;
+  font-size: 12px;
+}
+.pricing-extra {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid #d3d8ca;
+  gap: 36px;
+  padding: 30px 0;
+}
+.pricing-extra h2 {
+  font:
+    26px Georgia,
+    serif;
+  margin: 12px 0;
+}
+.pricing-extra p {
+  font-size: 13px;
+  color: #64705f;
+}
+.pricing-extra a {
+  color: #715036;
+  font-size: 13px;
+}
+.mission-plan {
+  padding-left: 22px;
+}
+.mission-plan li {
+  margin: 14px 0;
+  padding-left: 7px;
+}
+.mission-plan button {
+  text-align: left;
+  font-size: 13px;
+}
+@media (max-width: 1080px) {
+  .pricing-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .pricing-destinations {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .pricing-destinations button {
+    padding: 12px;
+  }
+  .pricing-grid,
+  .pricing-extra {
+    grid-template-columns: 1fr;
+  }
+  .pricing-intro {
+    padding-top: 8px;
+  }
+  .pricing-plan {
+    padding: 22px;
+  }
+}
+.pricing-cta {
+  background: #9d4c35;
+  color: white;
+  padding: 14px 18px;
+  border: 1px solid #9d4c35;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.pricing-plan button:disabled {
+  cursor: not-allowed;
+}
+.world-home .wh-header nav {
+  flex-wrap: wrap;
+}
+.mission-plan {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+}
+.mission-plan li {
+  min-width: 0;
+  margin: 6px 0;
+}
+.mission-plan button {
+  width: 100%;
+}
+@media (max-width: 600px) {
+  .mission-plan {
+    grid-template-columns: 1fr;
   }
 }

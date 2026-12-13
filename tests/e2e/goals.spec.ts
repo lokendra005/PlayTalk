@@ -69,6 +69,7 @@ test("DELF starter has all four skills and gives a practice record, never an off
     page.getByRole("heading", { name: "A1 starter practice completed" }),
   ).toBeVisible();
   await expect(page.getByText(/not an official certificate/)).toBeVisible();
+  await page.getByText("About DELF A1 practice", { exact: true }).click();
   await expect(
     page.getByRole("link", {
       name: "Official DELF A1 format and sample materials ↗",
@@ -138,7 +139,7 @@ test("pricing is deferred without preventing the learning pilot", async ({
     0,
   );
   await expect(
-    page.getByRole("link", { name: "France Arrival Sprint · €19 →" }),
+    page.getByRole("link", { name: "Explore Missions & pricing →" }),
   ).toBeVisible();
 });
 

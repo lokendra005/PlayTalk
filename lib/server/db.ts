@@ -21,7 +21,7 @@ export function db() {
     const version = instance.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    if (version.user_version > 8) {
+    if (version.user_version > 9) {
       throw new Error(
         "Database schema is newer than this app; use a compatible build.",
       );
@@ -82,6 +82,20 @@ export function db() {
       instance.exec(
         "ALTER TABLE credit_purchases ADD COLUMN pack TEXT NOT NULL DEFAULT 'conversation-50';",
       );
+    for (const [column, definition] of Object.entries({
+      locale: "TEXT NOT NULL DEFAULT 'fr-FR'",
+      tier: "TEXT NOT NULL DEFAULT 'sprint'",
+    })) {
+      if (
+        !instance
+          .prepare("PRAGMA table_info(mission_offers)")
+          .all()
+          .some((c) => c.name === column)
+      )
+        instance.exec(
+          `ALTER TABLE mission_offers ADD COLUMN ${column} ${definition}`,
+        );
+    }
     for (const column of ["order_id", "session_id"]) {
       if (
         !instance
@@ -122,7 +136,7 @@ export function db() {
       instance.exec(
         "UPDATE enrollments SET status='active' WHERE status='expired' AND order_id IN (SELECT id FROM mission_orders WHERE status='paid')",
       );
-    instance.exec("PRAGMA user_version=8; COMMIT;");
+    instance.exec("PRAGMA user_version=9; COMMIT;");
   } catch (error) {
     instance.exec("ROLLBACK;");
     instance.close();

@@ -68,6 +68,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   return (
     <AccountContext.Provider value={{ account, guest, signOut }}>
       {path.startsWith("/missions/") ||
+      path === "/pricing" ||
       path === "/redeem" ||
       path === "/account/withdraw" ? (
         children

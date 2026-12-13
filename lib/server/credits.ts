@@ -1,4 +1,4 @@
-import { hasMissionAccess } from "./missions";
+import { hasMissionAccess, missionCatalog } from "./missions";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { all, get, run, now } from "./db";
@@ -32,9 +32,8 @@ export function wallet(user: string, locale = "fr-FR", topic = "cafe") {
     topic,
   );
   const missionIncluded =
-    locale === "fr-FR" &&
-    ((travel && hasMissionAccess(user, "france-arrival-sprint")) ||
-      (topic.startsWith("exam") && hasMissionAccess(user, "delf-a1-starter")));
+    (locale === "fr-FR" && ((travel && hasMissionAccess(user,"france-arrival-sprint")) || (topic.startsWith("exam") && hasMissionAccess(user,"delf-a1-starter")))) ||
+    (!topic.startsWith("exam") && missionCatalog().some(m=>m.locale===locale && m.source==="story" && hasMissionAccess(user,m.slug)));
   const configured = Number(
     missionIncluded
       ? process.env.MISSION_AI_REPLIES_PER_DAY

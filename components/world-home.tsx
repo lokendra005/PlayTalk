@@ -46,6 +46,7 @@ export default function WorldHome({
           </a>
           <Link href="/stories?view=stories">Stories & genres</Link>
           <Link href="/conversations">AI conversations</Link>
+          <Link href={`/pricing?locale=${language}`}>Missions & pricing</Link>
           <Link href="/stories?view=settings">Account</Link>
         </nav>
       </header>
@@ -61,11 +62,7 @@ export default function WorldHome({
               <br />
               story <em>begin?</em>
             </h1>
-            <p>
-              Become a newcomer in a place full of stories. Meet your
-              neighbours, find your words and make a little corner of the world
-              your own.
-            </p>
+            <p>Meet your neighbours. Find your words. Shape your story.</p>
             <a className="wh-choose" href="#destinations">
               Choose a destination <span aria-hidden="true">↓</span>
             </a>
@@ -75,8 +72,7 @@ export default function WorldHome({
               <span>— Noé, your festival teammate</span>
             </div>
             <p className="wh-reassurance">
-              Start with hello. English help, patient characters and
-              beginner-friendly speaking are with you all the way.
+              Start with hello. English help is always close.
             </p>
           </div>
           <div className="wh-preview">
@@ -132,7 +128,7 @@ export default function WorldHome({
         >
           <div className="wh-section-title">
             <h2 id="destination-title">Choose your destination</h2>
-            <p>Choose a country, then find a story to live.</p>
+            <p>Your language. Your next adventure.</p>
           </div>
           <div className="wh-country-list">
             <Link
@@ -231,9 +227,8 @@ export default function WorldHome({
                     <span className="wh-kicker">STORY 01 · FRANCE</span>
                     <h3>The Lantern Promise</h3>
                     <p>
-                      A forgotten festival. A lantern keeper who thinks nobody
-                      needs her. Start with hello, make new allies and bring a
-                      neighbourhood back together.
+                      A forgotten festival needs you. Make allies and light up a
+                      neighbourhood.
                     </p>
                     <small>Start with hello · 6 levels · 3 city projects</small>
                     <Link href="/france">
@@ -283,46 +278,17 @@ export default function WorldHome({
         <section className="wh-journey" aria-label="How your journey begins">
           <h2>A few words can take you a long way.</h2>
           <ol>
-            <li>
-              <b>01</b>
-              <div>
-                <strong>Find your reason to go</strong>
-                <p>
-                  Visit France or settle in. Meet Lucie and discover Noé’s
-                  festival invitation.
-                </p>
-              </div>
-            </li>
-            <li>
-              <b>02</b>
-              <div>
-                <strong>Learn your first words</strong>
-                <p>
-                  Listen, understand and say hello, thank you and please.
-                  Nothing is timed.
-                </p>
-              </div>
-            </li>
-            <li>
-              <b>03</b>
-              <div>
-                <strong>Step into the story</strong>
-                <p>
-                  Explore the neighbourhood. Each story level introduces useful
-                  French.
-                </p>
-              </div>
-            </li>
-            <li>
-              <b>04</b>
-              <div>
-                <strong>Leave your mark</strong>
-                <p>
-                  Speak your choices, help your neighbours and build a city that
-                  remembers you.
-                </p>
-              </div>
-            </li>
+            {[
+              "Choose your country",
+              "Learn your first words",
+              "Step into the story",
+              "Build with your neighbours",
+            ].map((step, index) => (
+              <li key={step}>
+                <b>{String(index + 1).padStart(2, "0")}</b>
+                <strong>{step}</strong>
+              </li>
+            ))}
           </ol>
         </section>
         {previousStory && (
@@ -338,6 +304,7 @@ export default function WorldHome({
       </main>
       <footer className="wh-footer">
         <span>Little words. Real beginnings.</span>
+        <Link href={`/pricing?locale=${language}`}>Missions & pricing →</Link>
         <span>Your progress saves in this browser as you go.</span>
       </footer>
     </div>

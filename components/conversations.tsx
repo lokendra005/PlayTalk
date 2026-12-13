@@ -314,10 +314,7 @@ export default function Conversations() {
             <br />
             For your next step.
           </h1>
-          <p>
-            Practise the situations that matter to you. Noé plays the other
-            person, with patient replies and English help.
-          </p>
+          <p>A patient partner. Real situations. English help.</p>
           <div className="conversation-cover">
             <Image
               src={sceneArt(
@@ -339,9 +336,6 @@ export default function Conversations() {
           </div>
           <p className="conversation-rule">
             <strong>{"AI practice included. Daily fair-use limit."}</strong>
-            <br />
-            English meanings, hints, listening and failed replies do not use
-            your daily allowance. Replies reset at midnight UTC.
           </p>
           <Link href="/france">← Back to the free France journey</Link>
         </aside>
@@ -356,9 +350,9 @@ export default function Conversations() {
             >
               <h2>Learn with a one-time Mission.</h2>
               <p>
-                AI practice included. Daily fair-use limit. Your allowance is
-                larger in the language and scenarios of a Mission you own.
-                Resets at midnight UTC.
+                Replies reset at midnight UTC. Hints, listening and failed
+                replies don’t count. Mission owners get more practice in their
+                scenarios.
               </p>
               <Link href="/journey">Continue my journey →</Link>
               <button onClick={() => setDetailsOpen(false)}>
@@ -410,7 +404,7 @@ export default function Conversations() {
           {!chat ? (
             <div className="conversation-start">
               <h2>Where shall we begin?</h2>
-              <p>A relaxed chat, with English help whenever you need it.</p>
+              <p>Choose a situation and start talking.</p>
               <label>
                 Conversation language
                 <select
@@ -606,8 +600,8 @@ export default function Conversations() {
             </>
           )}
           <div className="conversation-balance">
-            <Link href="/missions/france-arrival-sprint">
-              Explore one-time Missions →
+            <Link href={`/pricing?locale=${chat?.locale || locale}`}>
+              Explore Missions & pricing →
             </Link>
             <span>
               {allowance

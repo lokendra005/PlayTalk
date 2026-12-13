@@ -164,10 +164,10 @@ test("France: complete connected story, hints, discoveries, saved progress, jour
   await page.getByRole("button", { name: "Close journal or help" }).click();
   await page.reload();
   await expect(page.locator(".fr-ending")).toBeVisible();
-  await page.getByRole("link", { name: "Explore practice packs" }).click();
-  await expect(page).toHaveURL(/\/stories\?view=billing$/);
+  await page.getByRole("link", { name: "Explore Missions & pricing" }).click();
+  await expect(page).toHaveURL(/\/pricing\?locale=fr-FR$/);
   await expect(
-    page.getByRole("heading", { name: "Pay for the practice you need." }),
+    page.getByRole("heading", { name: "Pick a plan. Keep it forever." }),
   ).toBeVisible();
   await page.goBack();
   await expect(page.locator(".fr-ending")).toBeVisible();

@@ -1495,8 +1495,8 @@ export default function FrancePilot() {
                 Choose another story
                 <Icon name="arrow" size={16} />
               </Link>
-              <Link className="fr-text-button" href="/stories?view=billing">
-                Explore practice packs
+              <Link className="fr-text-button" href="/pricing?locale=fr-FR">
+                Explore Missions & pricing
                 <Icon name="arrow" size={16} />
               </Link>
             </div>

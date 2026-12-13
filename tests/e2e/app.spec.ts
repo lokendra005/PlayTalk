@@ -320,9 +320,14 @@ test("presentation QA: keyboard focus, every library image and screen at mobile 
     path: "test-results/library-mobile.png",
     fullPage: true,
   });
-  for (const screen of ["My phrasebook", "Billing"]) {
+  for (const screen of ["My phrasebook", "Missions & pricing"]) {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole("button", { name: screen, exact: true }).click();
+    await page
+      .getByRole(screen === "My phrasebook" ? "button" : "link", {
+        name: screen,
+        exact: true,
+      })
+      .click();
     await page.setViewportSize({ width: 320, height: 844 });
     expect(
       await page.evaluate(

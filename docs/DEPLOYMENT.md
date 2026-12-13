@@ -10,6 +10,22 @@ Only Stripe sandbox keys are accepted by this build. Use Stripe test card `4242 
 
 The GitHub repository excludes `.env.local`, every local database, models, logs, recordings, payment evidence and build output. Generated narration is also excluded: package reviewed `public/audio/` assets separately or generate them as described in [local speech setup](LOCAL_SPEECH.md). A source-only clone uses available browser speech when the recordings are absent.
 
+## Managed hosting on this Mac
+
+The configured Mac uses a user LaunchAgent (`com.playtalk.hosting`) with automatic restart and start at login. Its private supervisor adopts the verified PlayTalk services, keeps the public app, billing workers, ngrok and local AI running, and preserves the separate local journey databases. It prevents idle system sleep only while hosting is active. Closing the laptop, logging out, losing connectivity or powering off can still interrupt availability.
+
+Next.js releases are copied into separate immutable directories before activation. The public server serves its own release’s JavaScript and CSS, so rebuilding the working checkout cannot remove the active site’s assets. Local models, reviewed narration and databases are kept separately; the public database and browser cookies survive release changes.
+
+On this configured Mac, inspect or explicitly stop/start hosting with:
+
+```sh
+node data/publish/host-control.mjs status
+node data/publish/host-control.mjs stop
+node data/publish/host-control.mjs start
+```
+
+The private supervisor scripts, release copies, service logs and LaunchAgent settings are not committed to GitHub. The stop command disables automatic restart until hosting is explicitly started again. It only stops verified PlayTalk processes.
+
 ## Run from GitHub
 
 ```sh

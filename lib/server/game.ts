@@ -1,3 +1,4 @@
+import { markCheckpointComplete } from "./missions";
 import { matches, matchesSpoken, canUseSpokenChoice } from "../answers";
 export { normalized, matches } from "../answers";
 import { answerCards, routeCards, noThanks } from "../../content/choices";
@@ -115,8 +116,23 @@ function earned(user: string, id: string) {
     id,
   );
 }
+function freeStoryAccess(user: string) {
+  return (
+    !!get(
+      "SELECT 1 FROM accounts WHERE user_id=? UNION SELECT 1 FROM goal_profiles WHERE user_id=?",
+      user,
+      user,
+    ) ||
+    !!get(
+      "SELECT 1 FROM enrollments e JOIN mission_orders o ON o.id=e.order_id WHERE o.status='paid' AND e.status IN ('active','completed') AND e.starts<=? AND (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?))",
+      now(),
+      user,
+      user,
+    )
+  );
+}
 function eligible(user: string, c: Chapter) {
-  return !!get("SELECT 1 FROM accounts WHERE user_id=? UNION SELECT 1 FROM goal_profiles WHERE user_id=?", user,user) || c.number === 1 || earned(user, c.id);
+  return freeStoryAccess(user) || c.number === 1 || earned(user, c.id);
 }
 function sub(user: string) {
   const s = get<Subscription>(
@@ -654,7 +670,7 @@ export function action(
           id,
           now(),
         ).changes;
-        if (first && c.number > 1 && !get("SELECT 1 FROM accounts WHERE user_id=? UNION SELECT 1 FROM goal_profiles WHERE user_id=?", user,user)) {
+        if (first && c.number > 1 && !freeStoryAccess(user)) {
           const s = sub(user);
           const r = get<{ period: string; price: number; consent: number }>(
             "SELECT * FROM reservations WHERE play_id=? AND status='reserved'",
@@ -680,6 +696,7 @@ export function action(
           id,
         );
         run("UPDATE plays SET status='completed' WHERE id=?", id);
+        markCheckpointComplete(user);
       }
       return {
         ...view(user, owned(user, id)),

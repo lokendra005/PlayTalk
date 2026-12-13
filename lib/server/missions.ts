@@ -4,6 +4,8 @@ import { all, get, run, now } from "./db";
 import { appUrl, lock, stripe } from "./billing";
 import { fail } from "./game";
 import { missions } from "../goals";
+import { chapters, stories } from "../../content/catalog";
+import { languages, type Locale } from "../locales";
 import {
   MONETIZATION,
   missionDemo,
@@ -19,6 +21,8 @@ type Offer = {
   reward: number;
   checkpoints: string;
   active: number;
+  locale: Locale;
+  tier: "sprint" | "core" | "certification" | "extension";
 };
 export type Order = {
   id: string;
@@ -89,28 +93,186 @@ export const money = (amount: number, currency = "eur") =>
   new Intl.NumberFormat("en", { style: "currency", currency }).format(
     amount / 100,
   );
+const countries: Record<
+  Locale,
+  { country: string; countryCode: string; slug: string }
+> = {
+  "fr-FR": { country: "France", countryCode: "FR", slug: "france" },
+  "es-ES": { country: "Spain", countryCode: "ES", slug: "spain" },
+  "de-DE": { country: "Germany", countryCode: "DE", slug: "germany" },
+  "ja-JP": { country: "Japan", countryCode: "JP", slug: "japan" },
+};
+function describe(m: Offer) {
+  const source = (JSON.parse(m.checkpoints) as string[]).some((id) =>
+    id.startsWith("story:"),
+  )
+    ? ("story" as const)
+    : ("goal" as const);
+  return {
+    ...m,
+    country: countries[m.locale].country,
+    countryCode: countries[m.locale].countryCode,
+    language: languages[m.locale].name,
+    source,
+    topics:
+      source === "story"
+        ? ["airport", "cafe", "festival", "directions"]
+        : m.goal === "exam"
+          ? [
+              "exam",
+              "exam-reading",
+              "exam-listening",
+              "exam-writing",
+              "exam-speaking",
+            ]
+          : ["airport", "customs", "directions", "hotel", "cafe"],
+    summary:
+      source === "story"
+        ? `${m.tier === "core" ? "18 story chapters across six adventures" : "Three opening story chapters"}, a guided plan and ${languages[m.locale].name} AI role-play. The stories themselves remain free.`
+        : m.goal === "exam"
+          ? "Eight original DELF A1 starter tasks across reading, listening, writing and speaking. Not an official certificate."
+          : "Six arrival checkpoints, from your first hello to a local conversation.",
+  };
+}
 export function missionCatalog() {
-  for (const [slug, title, goal, pack] of [
-    [
-      "france-arrival-sprint",
-      "France Arrival Sprint",
-      "travel",
-      "france-travel-v1",
-    ],
-    ["delf-a1-starter", "DELF A1 Starter Sprint", "exam", "delf-a1-v1"],
-  ] as const)
+  const seed = (
+    slug: string,
+    title: string,
+    goal: string,
+    amount: number,
+    days: number,
+    checkpoints: string[],
+    locale: Locale | "en-GB",
+    tier: Offer["tier"],
+    active = 1,
+  ) =>
     run(
-      "INSERT OR IGNORE INTO mission_offers VALUES(?,?,?,?,?,?,?,?,1)",
+      "INSERT OR IGNORE INTO mission_offers(slug,title,goal,amount,currency,days,reward,checkpoints,active,locale,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       slug,
       title,
       goal,
-      1900,
+      amount,
       "eur",
-      21,
+      days,
       0,
-      JSON.stringify(missions.filter((m) => m.pack === pack).map((m) => m.id)),
+      JSON.stringify(checkpoints),
+      active,
+      locale,
+      tier,
     );
-  return all<Offer>("SELECT * FROM mission_offers WHERE active=1");
+  seed(
+    "france-arrival-sprint",
+    "France Arrival Sprint",
+    "travel",
+    1900,
+    21,
+    missions.filter((m) => m.pack === "france-travel-v1").map((m) => m.id),
+    "fr-FR",
+    "sprint",
+  );
+  seed(
+    "delf-a1-starter",
+    "DELF A1 Starter Sprint",
+    "exam",
+    1900,
+    21,
+    missions.filter((m) => m.pack === "delf-a1-v1").map((m) => m.id),
+    "fr-FR",
+    "sprint",
+  );
+  for (const locale of ["fr-FR", "es-ES", "de-DE", "ja-JP"] as const) {
+    const place = countries[locale];
+    const editions = chapters.filter((c) => c.locale === locale);
+    if (locale !== "fr-FR")
+      seed(
+        locale === "ja-JP" ? "japan-in-21-days" : `${place.slug}-story-sprint`,
+        `${place.country} Story Sprint`,
+        "travel",
+        locale === "ja-JP" ? 2900 : 1900,
+        21,
+        editions
+          .filter((c) => c.number === 1)
+          .slice(0, 3)
+          .map((c) => `story:${c.id}`),
+        locale,
+        "sprint",
+      );
+    seed(
+      `${place.slug}-story-core`,
+      `${place.country} Story Core`,
+      "travel",
+      5900,
+      56,
+      editions.map((c) => `story:${c.id}`),
+      locale,
+      "core",
+    );
+  }
+  for (const [slug, title, amount, days, locale, tier] of [
+    [
+      "permiso-vtc-madrid",
+      "Madrid VTC exam preparation",
+      7900,
+      56,
+      "es-ES",
+      "certification",
+    ],
+    [
+      "primeros-30-dias-volante",
+      "First 30 days driving",
+      3900,
+      30,
+      "es-ES",
+      "core",
+    ],
+    ["ielts-band-7", "IELTS Band 7", 14900, 84, "en-GB", "certification"],
+    ["dele-b2", "DELE B2", 14900, 84, "es-ES", "certification"],
+    [
+      "pflege-b2-station-ready",
+      "Pflege B2 Station Ready",
+      24900,
+      84,
+      "de-DE",
+      "certification",
+    ],
+    [
+      "hotel-front-desk-english",
+      "Hotel Front Desk English",
+      7900,
+      56,
+      "en-GB",
+      "core",
+    ],
+    ["extension-30", "30-day extension", 1900, 30, "fr-FR", "extension"],
+  ] as const)
+    seed(slug, title, "travel", amount, days, [], locale, tier, 0);
+  return all<Offer>("SELECT * FROM mission_offers WHERE active=1").map(
+    describe,
+  );
+}
+function checkpointComplete(user: string, id: string, orderId?: string) {
+  const story = id.startsWith("story:"),
+    item = story ? id.slice(6) : id;
+  const table = story ? "completions" : "goal_progress",
+    key = story ? "edition" : "mission",
+    completed = story ? "" : " AND completed IS NOT NULL";
+  if (
+    get(
+      `SELECT 1 FROM ${table} WHERE user_id=? AND ${key}=?${completed}`,
+      user,
+      item,
+    )
+  )
+    return true;
+  return (
+    !!orderId &&
+    !!get(
+      `SELECT 1 FROM ${table} p WHERE p.${key}=?${completed} AND (EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=? AND a.user_id=p.user_id) OR EXISTS(SELECT 1 FROM enrollments e WHERE e.order_id=? AND e.user_id=p.user_id))`,
+      item,
+      orderId,
+      orderId,
+    )
+  );
 }
 function offer(slug: string) {
   return (
@@ -249,23 +411,35 @@ export function missionReceipts(user: string) {
 }
 export function missionState(user: string, slug: string) {
   const m = offer(slug);
+  const enrollment =
+    get<Enrollment>(
+      `SELECT e.* FROM enrollments e WHERE e.slug=? AND (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?)) ORDER BY e.starts DESC LIMIT 1`,
+      slug,
+      user,
+      user,
+    ) || null;
+  const ids = JSON.parse(m.checkpoints) as string[];
+  const plan = ids.map((id) => {
+    const c = id.startsWith("story:")
+      ? chapters.find((c) => c.id === id.slice(6))
+      : undefined;
+    const lesson = missions.find((m) => m.id === id);
+    return {
+      id,
+      title: c
+        ? `${stories.find((s) => s.id === c.storyId)?.title} · ${c.title}`
+        : lesson?.title || id,
+      skill: c ? "Story role-play" : lesson?.skill || "Practice",
+      href: c ? `/stories?edition=${encodeURIComponent(c.id)}` : "/journey",
+      completed: checkpointComplete(user, id, enrollment?.order_id),
+    };
+  });
   return {
     mission: m,
+    plan,
     checkpoints: JSON.parse(m.checkpoints) as string[],
-    completedCheckpoints: (JSON.parse(m.checkpoints) as string[]).filter((id) =>
-      get(
-        "SELECT 1 FROM goal_progress WHERE user_id=? AND mission=? AND completed IS NOT NULL",
-        user,
-        id,
-      ),
-    ).length,
-    enrollment:
-      get<Enrollment>(
-        `SELECT e.* FROM enrollments e WHERE e.slug=? AND (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?)) ORDER BY e.starts DESC LIMIT 1`,
-        slug,
-        user,
-        user,
-      ) || null,
+    completedCheckpoints: plan.filter((p) => p.completed).length,
+    enrollment,
     orders: ownedOrders(user)
       .filter((o) => o.slug === slug)
       .map((o) => view(o, user)),
@@ -326,18 +500,9 @@ export function markCheckpointComplete(user: string) {
     user,
   )) {
     const ids = JSON.parse(offer(e.slug).checkpoints) as string[];
-    if (
-      !ids.every((id) =>
-        get(
-          "SELECT 1 FROM goal_progress WHERE user_id=? AND mission=? AND completed IS NOT NULL",
-          user,
-          id,
-        ),
-      )
-    )
-      continue;
+    if (!ids.every((id) => checkpointComplete(user, id, e.order_id))) continue;
     run(
-      "UPDATE enrollments SET status='completed',completed=? WHERE id=?",
+      "UPDATE enrollments SET status='completed',completed=COALESCE(completed,?) WHERE id=?",
       now(),
       e.id,
     );
@@ -745,6 +910,7 @@ export async function checkoutMission(
         client_reference_id: user,
         metadata,
         payment_intent_data: { metadata },
+        adaptive_pricing: { enabled: true },
         automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
         billing_address_collection: "auto",
         line_items: [
