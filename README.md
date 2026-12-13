@@ -92,3 +92,5 @@ Set `MISSIONS_PRICING_ENABLED=true`, `MISSION_DEMO_MODE=true`, `DEMO_CONTENT=tru
 Mission pricing defaults off in production; the sandbox build requires explicit enablement. Stripe Tax currently lacks the merchant head-office address, and confirmation-email delivery is not configured. Demo mode disables tax calculation and stores owned confirmations locally. Configure Stripe Tax, reviewed terms and transactional email before real launch; live keys are currently refused. Enable relevant dynamic methods in Stripe Dashboard (Cards, wallets, Link, SEPA, Klarna, PayPal; Bizum/UPI depend on account eligibility). Do not invent merchant details.
 
 The unchecked immediate-access waiver is stored exactly with its version. Without it, access starts14days after payment and the wallet/receipts page offers withdrawal during that window. Completion credit cannot be sold, transferred or cashed out and expires after12months. Sponsors, organizations, guarantees and unmatched seed curricula are deferred. Deployment: [persistent hosting and live demo](docs/DEPLOYMENT.md).
+
+Current Mission pilot results and boundaries: [verification record](docs/MISSION_PILOT_QA.md).
