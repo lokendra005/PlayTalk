@@ -371,8 +371,14 @@ it("gift payment gives a single-use code, and the buyer gets no learner access",
     waiverTextVersion: MONETIZATION.waiverTextVersion,
   });
   expect(hasMissionAccess(other, o.slug)).toBe(true);
-  await expect(redeemGift(other,{code:gift.code,waiverAccepted:true,waiverTextVersion:MONETIZATION.waiverTextVersion})).rejects.toThrow(/already.*redeemed/i);
-  expect(hasMissionAccess(other,o.slug)).toBe(true);
+  await expect(
+    redeemGift(other, {
+      code: gift.code,
+      waiverAccepted: true,
+      waiverTextVersion: MONETIZATION.waiverTextVersion,
+    }),
+  ).rejects.toThrow(/already.*redeemed/i);
+  expect(hasMissionAccess(other, o.slug)).toBe(true);
   await expect(
     redeemGift(createSession().user, {
       code: gift.code,
@@ -417,6 +423,9 @@ it("withdrawal failure is retryable with stable Stripe identity", async () => {
   await withdrawMission(user, order().id);
   expect(order().status).toBe("withdrawn");
   expect(mock.refund).toHaveBeenCalledTimes(2);
+  expect(
+    missionReceipts(user).orders.find((o) => o.id === order().id)?.status,
+  ).toBe("refunded");
   expect(mock.refund.mock.calls[0][1]).toEqual(mock.refund.mock.calls[1][1]);
 });
 it("legacy access is preserved and another guest cannot cancel owned payments", async () => {

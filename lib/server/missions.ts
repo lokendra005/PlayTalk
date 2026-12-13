@@ -189,7 +189,10 @@ function view(o: Order, user: string) {
   return {
     id: o.id,
     slug: o.slug,
-    status: o.status,
+    status:
+      o.status === "withdrawn" && o.refund_status === "succeeded"
+        ? "refunded"
+        : o.status,
     kind: o.kind,
     waiver_at: o.waiver_at,
     paid_at: o.paid_at,
