@@ -248,6 +248,102 @@ async function loadVoices(page: Page) {
     voices,
   );
 }
+for (const [locale, opening, response] of [
+  ["fr-FR", "Je m’appelle…", "Oui, merci."],
+  ["es-ES", "Me llamo…", "Sí, gracias."],
+  ["de-DE", "Ich heiße…", "Ja, bitte."],
+  ["ja-JP", "…です。", "はい、お願いします。"],
+])
+  test(`${locale}: AI hint audio reads only the learning language and stays free`, async ({
+    page,
+  }) => {
+    await fakeSpeech(page);
+    const allowance = {
+      limit: 10,
+      remaining: 10,
+      used: 0,
+      held: 0,
+      missionIncluded: false,
+      resetsAt: 1900000000,
+      ownedPacks: [],
+      ai: { available: true, provider: "Test model", topics: { cafe: "Café" } },
+    };
+    await page.route("**/api/conversations/allowance**", (r) =>
+      r.fulfill({ json: { ok: true, data: allowance } }),
+    );
+    await page.route("**/api/conversations/reply", (r) => {
+      const body = r.request().postDataJSON();
+      return r.fulfill({
+        json: {
+          ok: true,
+          data: {
+            id: body.conversationId,
+            locale,
+            topic: "cafe",
+            turns: [
+              {
+                id: body.requestId,
+                text: body.text,
+                reply: response,
+                english: "Yes, please.",
+                hint: `${response} · Yes, please.`,
+              },
+            ],
+            allowance: { ...allowance, remaining: 9, used: 1 },
+          },
+        },
+      });
+    });
+    await page.goto("/conversations?topic=cafe");
+    await loadVoices(page);
+    await page
+      .getByRole("combobox", { name: "Conversation language", exact: true })
+      .selectOption(locale);
+    await page
+      .getByRole("button", {
+        name: "Meet Noé · free introduction",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", { name: "Help me answer · free", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Listen to hint", exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __speechQA: QA }).__speechQA.plays.at(-1),
+        ),
+      )
+      .toMatchObject({ text: opening, lang: locale, rate: 0.9 });
+    await expect(
+      page.getByText("10 replies left today", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Stop audio", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Stop audio", exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel("Your reply", { exact: true }).fill("Hello");
+    await page.getByRole("button", { name: "Send reply", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Help me answer · free", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Listen to hint", exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { __speechQA: QA }).__speechQA.plays.at(-1),
+        ),
+      )
+      .toMatchObject({ text: response, lang: locale });
+    await expect(
+      page.getByText("9 replies left today", { exact: true }),
+    ).toBeVisible();
+  });
 async function begin(page: Page, french = false) {
   await page.goto("/stories");
   if (french)

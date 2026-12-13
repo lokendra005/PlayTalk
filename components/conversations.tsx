@@ -271,7 +271,9 @@ export default function Conversations() {
     greeting =
       (chat?.locale || locale) === "fr-FR"
         ? frenchOpeners[chat?.topic || topic] || hello["fr-FR"]
-        : hello[chat?.locale || locale];
+        : hello[chat?.locale || locale],
+    hintText = last?.hint || greeting.hint,
+    hintPhrase = hintText.split("·")[0].trim();
   return (
     <div className="conversation-app">
       <a className="skip" href="#conversation-main">
@@ -510,7 +512,27 @@ export default function Conversations() {
                 <button aria-expanded={hint} onClick={() => setHint(!hint)}>
                   {hint ? "Hide hint" : "Help me answer · free"}
                 </button>
-                {hint && <p>{last?.hint || greeting.hint}</p>}
+                {hint && (
+                  <>
+                    <p>{hintText}</p>
+                    <button
+                      type="button"
+                      disabled={
+                        speech.audioLoading || speech.recording || !hintPhrase
+                      }
+                      onClick={() => void speech.speak(hintPhrase, chat.locale)}
+                    >
+                      {speech.audioLoading
+                        ? "Preparing voice…"
+                        : "Listen to hint"}
+                    </button>
+                    {speech.speaking && (
+                      <button type="button" onClick={speech.stopAudio}>
+                        Stop audio
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
               {speech.caption && speech.speaking && (
                 <p className="conversation-caption" role="status">
