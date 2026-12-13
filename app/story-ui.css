@@ -1,0 +1,296 @@
+.story-app {
+  --ink: #30493e;
+  --muted: #647368;
+  --rust: #345c48;
+  --paper: #f8f5ec;
+  --line: #dddcc9;
+  --soft: #eceede;
+  background: var(--paper);
+  color: var(--ink);
+}
+.story-app > header {
+  background: #f8f5ec;
+  border-color: #dddcc9;
+}
+.story-app .brand-icon {
+  background: #345c48;
+}
+.story-app .brand-period {
+  color: #ac8b54;
+}
+.story-app > main {
+  max-width: 1500px;
+  padding-top: 24px;
+}
+.story-app .story-grid {
+  gap: 24px;
+}
+.story-app .story-card {
+  border: 1px solid #d8ddc9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #faf8f0;
+}
+.story-app .story-card h2 {
+  color: #30493e;
+}
+.story-app .story-art {
+  height: 215px;
+}
+.story-app .story-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.story-app .tag {
+  background: #e5e9d9;
+  color: #365b48;
+  border-color: #bdc9ad;
+}
+.story-app .story-body {
+  padding: 24px;
+}
+.story-app .chapter-list button {
+  border-radius: 7px;
+  background: #edf0e2;
+  border: 1px solid #d2d9c3;
+}
+.story-app .chapter-list button:hover {
+  background: #dfe6cf;
+}
+.story-app .game-grid {
+  grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
+  background: #f8f5ec;
+  border: 1px solid #d8ddc9;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.story-app .world-panel {
+  background: #d7e0ce;
+  min-width: 0;
+}
+.story-app .dialogue-panel {
+  background: #f8f5ec;
+  color: #30493e;
+  padding: 28px;
+}
+.story-app .scene-heading {
+  background: #e7ebdd;
+  padding: 20px 25px;
+}
+.story-app .scene-heading h1 {
+  font-size: 34px;
+  margin-bottom: 8px;
+}
+.story-app .scene-heading .eyebrow {
+  color: #657663;
+}
+.story-app .cinematic-stage {
+  display: block;
+  height: 510px;
+  background: #d7e0ce;
+}
+.story-app .scene-background {
+  animation: none;
+  object-fit: contain;
+}
+.story-app .scene-cast {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+.story-app .scene-cast .actor {
+  width: 95px;
+  height: 135px !important;
+  aspect-ratio: auto;
+  bottom: 94px;
+  left: 28%;
+  animation: none;
+}
+.story-app .scene-cast .actor-right {
+  left: auto;
+  right: 23%;
+}
+.story-app .actor-pose {
+  height: 135px;
+  width: 95px;
+  background: none;
+  animation: none !important;
+}
+.story-app .actor-pose svg {
+  width: 100%;
+  height: 100%;
+}
+.story-app .actor-shadow {
+  display: none;
+}
+.story-app .scene-subtitles.speech-bubble {
+  position: absolute;
+  top: 25px;
+  left: 16px;
+  width: min(86%, 360px);
+  margin: 0;
+  z-index: 4;
+  padding: 16px 20px;
+  border-color: #b8c8a6;
+  background: #faf9ed;
+  color: #30493e;
+  box-shadow: 0 5px 20px #30493e0a;
+}
+.story-app .scene-subtitles.speech-bubble.bubble-right {
+  left: auto;
+  right: 16px;
+}
+.story-app .scene-subtitles p {
+  font-family: Georgia, serif;
+  font-size: 21px;
+}
+.story-app .scene-subtitles small {
+  color: #647368;
+}
+.story-app .response-options button {
+  background: #fbf9f0;
+  border-color: #d2d8c3;
+  border-radius: 8px;
+}
+.story-app .response-options button[aria-pressed="true"] {
+  background: #e6edd9;
+  border-color: #8da47c;
+}
+.story-app .character-journey {
+  background: #eef0e3;
+  border-color: #d8ddc9;
+  border-radius: 9px;
+}
+.story-app .chapter-next,
+.story-app .journey-beat,
+.story-app .story-discovery {
+  border-color: #bac7a9;
+  background: #eceddf;
+  color: #30493e;
+}
+.story-app .story-city-banner {
+  grid-column: 1/-1;
+  background: #345c48;
+  color: #fff9e9;
+  padding: 26px;
+  border-radius: 12px;
+  text-decoration: none;
+  display: block;
+}
+.story-city-banner > span {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  margin-bottom: 10px;
+}
+.story-city-banner > strong {
+  font:
+    32px Georgia,
+    serif;
+}
+.story-city-banner > p {
+  max-width: 680px;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.story-city-banner > b {
+  font-size: 12px;
+}
+.story-app .draft-note {
+  border-radius: 7px;
+  background: #eef0e3;
+  border-color: #d4dbc5;
+  color: #647368;
+}
+@media (max-width: 900px) {
+  .story-app .game-grid {
+    grid-template-columns: 1fr;
+  }
+  .story-app .cinematic-stage {
+    height: 460px;
+  }
+}
+@media (max-width: 600px) {
+  .story-app .dialogue-panel {
+    padding: 20px;
+  }
+  .story-app .scene-heading h1 {
+    font-size: 30px;
+  }
+  .story-app .cinematic-stage {
+    height: 420px;
+  }
+  .story-app .scene-cast .actor {
+    bottom: 65px;
+    left: 24%;
+    width: 80px;
+    height: 115px !important;
+  }
+  .story-app .scene-cast .actor-right {
+    right: 18%;
+    left: auto;
+  }
+  .story-app .actor-pose {
+    width: 80px;
+    height: 115px;
+  }
+  .story-app .scene-subtitles.speech-bubble {
+    top: 16px;
+    padding: 12px 16px;
+  }
+  .story-app .scene-subtitles p {
+    font-size: 18px;
+  }
+}
+.story-app .scene-heading h1 {
+  color: #30493e;
+}
+.story-app .story-beat {
+  background: #edf0e2;
+  color: #30493e;
+}
+.story-app .story-beat p {
+  color: #435b4b;
+  opacity: 1;
+  animation: none;
+}
+.story-app .latest-discovery {
+  background: #e7ecda;
+  color: #30493e;
+}
+.story-app .latest-discovery p {
+  color: #647368;
+}
+.story-app .scene-subtitles.speech-bubble::after {
+  border-top-color: #faf9ed;
+}
+.story-app .scene-subtitles .eyebrow {
+  color: #65765e;
+}
+.story-app svg.scene-cast {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.story-app .story-stroller {
+  animation: story-stroll 10s ease-in-out infinite alternate;
+}
+.story-app .story-stroller-two {
+  animation-direction: alternate-reverse;
+  animation-duration: 14s;
+}
+@keyframes story-stroll {
+  from {
+    transform: translate(0, 0);
+  }
+  to {
+    transform: translate(60px, 30px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-app .cinematic-stage * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

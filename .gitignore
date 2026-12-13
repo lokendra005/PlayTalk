@@ -1,0 +1,18 @@
+node_modules/
+.next/
+data/*
+!data/.gitkeep
+.env*
+!.env.example
+.npm-cache/
+test-results/
+playwright-report/
+*.tsbuildinfo
+public/audio/
+.vercel/
+.DS_Store
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+# Local financial verification includes retained provider identifiers.
+docs/TEST_RESULTS.md

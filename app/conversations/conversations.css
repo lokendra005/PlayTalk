@@ -1,0 +1,315 @@
+.conversation-app {
+  min-height: 100vh;
+  background: #f6f5f0;
+  color: #263430;
+}
+.conversation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 24px 5vw;
+  border-bottom: 1px solid #dcded6;
+}
+.conversation-brand {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.conversation-header nav {
+  display: flex;
+  gap: 24px;
+}
+.conversation-header a {
+  text-decoration: none;
+  color: inherit;
+}
+.conversation-header a[aria-current] {
+  border-bottom: 2px solid #9d4c35;
+}
+.conversation-app button,
+.conversation-app select,
+.conversation-app textarea {
+  font: inherit;
+}
+.conversation-app button {
+  border: 1px solid #cdd3c8;
+  border-radius: 6px;
+  background: #fffdf8;
+  color: #263430;
+  padding: 10px 15px;
+  cursor: pointer;
+}
+.conversation-app button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.conversation-app .conversation-primary {
+  background: #9d4c35;
+  color: #fff;
+  border-color: #9d4c35;
+}
+.conversation-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.15fr);
+  gap: 7vw;
+  max-width: 1240px;
+  margin: auto;
+  padding: 60px 36px;
+}
+.conversation-intro h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(42px, 5vw, 66px);
+  line-height: 1.06;
+  letter-spacing: -2px;
+  margin: 20px 0;
+}
+.conversation-intro > p {
+  line-height: 1.7;
+  max-width: 410px;
+}
+.conversation-intro > a {
+  color: #6f4433;
+}
+.conversation-cover {
+  position: relative;
+  margin: 28px 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.conversation-cover img {
+  width: 100%;
+  height: 260px;
+  object-fit: cover;
+}
+.conversation-cover > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #263430d9;
+  color: #fff;
+  padding: 14px;
+  font-size: 13px;
+}
+.conversation-rule {
+  font-size: 14px;
+}
+.conversation-panel {
+  min-width: 0;
+  background: #fffdf8;
+  border: 1px solid #deded4;
+  padding: 28px;
+  border-radius: 10px;
+  align-self: start;
+}
+.conversation-panel h2 {
+  font-family: Georgia, serif;
+  font-size: 30px;
+  margin: 10px 0 16px;
+}
+.conversation-panel p {
+  line-height: 1.6;
+}
+.conversation-start label,
+.conversation-compose label {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.conversation-start select {
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #cdd3c8;
+  border-radius: 5px;
+  max-width: 100%;
+}
+.conversation-panel small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #67746a;
+  margin-top: 10px;
+}
+.conversation-topup {
+  padding: 20px;
+  background: #f5ede0;
+  border: 1px solid #e5d5bb;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+.conversation-topup button {
+  margin: 8px 8px 0 0;
+}
+.conversation-topup a {
+  display: inline-block;
+  margin: 12px;
+  color: #6f4433;
+}
+.conversation-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.conversation-title button {
+  font-size: 12px;
+}
+.conversation-messages {
+  max-height: 460px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 4px 10px;
+}
+.conversation-bubble {
+  padding: 16px 20px;
+  background: #edf0e7;
+  border-radius: 0 14px 14px;
+  margin: 12px 0;
+}
+.conversation-bubble p {
+  font-size: 19px;
+  margin: 10px 0;
+}
+.conversation-bubble .conversation-english {
+  font-size: 14px;
+  color: #65715f;
+}
+.conversation-bubble button {
+  font-size: 12px;
+  background: transparent;
+  padding: 6px 12px;
+}
+.conversation-you {
+  margin: 20px 0 10px 40px;
+  padding: 10px 16px;
+  background: #f3e4db;
+  border-radius: 12px 0 12px 12px;
+  white-space: pre-wrap;
+}
+.conversation-compose textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 90px;
+  padding: 12px;
+  resize: vertical;
+  border: 1px solid #cdd3c8;
+  border-radius: 6px;
+  background: white;
+  color: #263430;
+}
+.conversation-compose > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.conversation-balance {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-top: 25px;
+  padding-top: 18px;
+  border-top: 1px solid #deded4;
+  font-size: 13px;
+}
+.conversation-notice {
+  background: #edf0e7;
+  padding: 12px 16px;
+  border-radius: 5px;
+}
+.conversation-error {
+  background: #fff0e8;
+  padding: 12px;
+  border: 1px solid #c38467;
+  border-radius: 6px;
+}
+.conversation-error button {
+  margin: 5px;
+  font-size: 12px;
+}
+.conversation-hint button {
+  font-size: 13px;
+}
+.conversation-hint p {
+  padding: 12px;
+  background: #fbf2db;
+}
+.conversation-caption {
+  border-left: 3px solid #9d4c35;
+  padding-left: 12px;
+}
+.conversation-history,
+.conversation-saved {
+  margin-top: 18px;
+  font-size: 13px;
+}
+.conversation-history summary,
+.conversation-saved summary {
+  cursor: pointer;
+}
+.conversation-history ul {
+  padding: 0;
+  list-style: none;
+}
+.conversation-history li {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px;
+  border-bottom: 1px solid #eee;
+}
+.conversation-saved button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 8px 0;
+}
+.conversation-compose meter {
+  width: 100%;
+  margin-top: 15px;
+}
+.conversation-app :focus-visible {
+  outline: 3px solid #a27638;
+  outline-offset: 3px;
+}
+@media (max-width: 800px) {
+  .conversation-layout {
+    grid-template-columns: 1fr;
+    gap: 30px;
+    padding: 28px 20px;
+  }
+  .conversation-intro h1 br {
+    display: none;
+  }
+  .conversation-intro h1 {
+    font-size: 42px;
+  }
+  .conversation-cover {
+    display: none;
+  }
+  .conversation-header {
+    flex-wrap: wrap;
+    padding: 18px 20px;
+    gap: 12px;
+  }
+  .conversation-header nav {
+    order: 3;
+    width: 100%;
+    gap: 20px;
+    font-size: 13px;
+  }
+  .conversation-panel {
+    padding: 20px;
+  }
+  .conversation-rule {
+    max-width: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-app * {
+    scroll-behavior: auto;
+  }
+}
