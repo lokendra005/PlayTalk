@@ -6,7 +6,7 @@ PlayTalk needs Node.js 24.7 or newer and persistent writable disk for SQLite. It
 
 The temporary HTTPS demo runs on this Mac behind ngrok, using its own empty database under `data/publish/`. It does not publish the owner's existing learner database. The Mac, app server, local AI process and tunnel must remain running. The public URL can change when the tunnel restarts. Free ngrok may show a visitor warning before the app.
 
-Only Stripe sandbox keys are accepted by this build. Use Stripe test card `4242 4242 4242 4242`, a future expiry and any three-digit CVC; no real charge occurs. The checkout collects its own payer email, without requiring app signup. Guest progress belongs to the browser cookie; clearing it loses access from that browser.
+Only Stripe sandbox keys are accepted by this build. Use Stripe test card `4242 4242 4242 4242`, a future expiry and any three-digit CVC; no real charge occurs. Checkout collects its own payer email without app signup. Guest learning progress belongs to the browser cookie. Paid Mission access can be restored on Rewards & receipts using the checkout email and order reference; keep that reference private. The demo recovery method needs proof of email control before production use.
 
 The GitHub repository excludes `.env.local`, every local database, models, logs, recordings, payment evidence and build output. Generated narration is also excluded: package reviewed `public/audio/` assets separately or generate them as described in [local speech setup](LOCAL_SPEECH.md). A source-only clone uses available browser speech when the recordings are absent.
 

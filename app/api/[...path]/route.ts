@@ -3,7 +3,9 @@ import {
   missionState,
   syncMissionOrders,
   checkoutMission,
-  missionWallet,
+  pricingPreview,
+  restorePurchase,
+  redeemGift,
   missionReceipts,
   withdrawMission,
   cancelMissionCheckout,
@@ -48,7 +50,7 @@ import {
   readAudio,
   transcribeAudio,
 } from "@/lib/server/transcription";
-import { wallet, reconcileCredits } from "@/lib/server/credits";
+import { wallet } from "@/lib/server/credits";
 import {
   conversationStatus,
   conversationList,
@@ -147,6 +149,17 @@ async function handle(req: NextRequest) {
     if (path === "speech/status" && req.method === "GET")
       return ok(localSpeechStatus());
     if (req.method === "POST") origin(req, path === "speech/transcribe");
+    if (path === "pricing/preview" && req.method === "GET")
+      return ok(
+        pricingPreview(
+          z
+            .string()
+            .regex(/^[A-Z]{2}$/)
+            .parse(
+              (req.nextUrl.searchParams.get("country") || "FR").toUpperCase(),
+            ),
+        ),
+      );
     const rawCookie = req.cookies.get("playtalk")?.value;
     let u = session(rawCookie);
     if (path === "auth/me" && req.method === "GET")
@@ -254,7 +267,9 @@ async function handle(req: NextRequest) {
           z
             .object({
               missionSlug: z.string().max(80),
-              useWalletCredit: z.boolean(),
+              useWalletCredit: z.boolean().optional(),
+              recipientEmail: z.email().max(254).optional(),
+              message: z.string().trim().max(500).optional(),
               waiverAccepted: z.boolean(),
               waiverTextVersion: z.string().max(60),
             })
@@ -269,8 +284,39 @@ async function handle(req: NextRequest) {
           z.object({ orderId: uuid }).strict().parse(body).orderId,
         ),
       );
-    if (path === "wallet" && req.method === "GET")
-      return ok(missionWallet(u.id));
+    if (path === "purchases/restore" && req.method === "POST") {
+      rate("restore-global", "restore", 20);
+      rate(u.id, "restore", 5);
+      return ok(
+        await restorePurchase(
+          u.id,
+          z
+            .object({
+              email: z.email().max(254),
+              reference: z.string().trim().length(8),
+            })
+            .strict()
+            .parse(body),
+        ),
+      );
+    }
+    if (path === "gifts/redeem" && req.method === "POST") {
+      rate("redeem-global", "redeem", 40);
+      rate(u.id, "redeem", 10);
+      return ok(
+        await redeemGift(
+          u.id,
+          z
+            .object({
+              code: z.string().trim().min(10).max(80),
+              waiverAccepted: z.boolean(),
+              waiverTextVersion: z.string().max(60),
+            })
+            .strict()
+            .parse(body),
+        ),
+      );
+    }
     if (path === "account/withdraw" && req.method === "GET") {
       await syncMissionOrders(u.id);
       return ok(missionReceipts(u.id));
@@ -329,10 +375,33 @@ async function handle(req: NextRequest) {
           ),
         );
     }
+    if (path === "conversations/allowance" && req.method === "GET")
+      return ok({
+        ...wallet(
+          u.id,
+          z
+            .enum(localeIds)
+            .parse(req.nextUrl.searchParams.get("locale") || u.locale),
+          z
+            .enum(topicIds)
+            .parse(req.nextUrl.searchParams.get("topic") || "cafe"),
+        ),
+        ai: await conversationStatus(),
+      });
     if (path.startsWith("credits") || path.startsWith("conversations")) {
       if (path === "credits" && req.method === "GET") {
-        await reconcileCredits(u.id);
-        return ok({ ...wallet(u.id), ai: await conversationStatus() });
+        return ok({
+          ...wallet(
+            u.id,
+            z
+              .enum(localeIds)
+              .parse(req.nextUrl.searchParams.get("locale") || u.locale),
+            z
+              .enum(topicIds)
+              .parse(req.nextUrl.searchParams.get("topic") || "cafe"),
+          ),
+          ai: await conversationStatus(),
+        });
       }
       if (path === "credits/checkout" && req.method === "POST") {
         z.object({ requestId: uuid, pack: z.enum(packIds) })
@@ -340,7 +409,7 @@ async function handle(req: NextRequest) {
           .parse(body);
         throw new GameError(
           "PRICING_PENDING",
-          "Pricing is being updated. Your existing credits and saved progress are preserved.",
+          "Reply credit purchases are retired. AI practice has a daily fair-use allowance.",
           410,
         );
       }

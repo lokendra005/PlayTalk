@@ -17,8 +17,8 @@ export function GoalPricing() {
     <section className="goal-exam-note">
       <h2>One goal. One Mission. One payment.</h2>
       <p>
-        Try the scout free. Unlock 21 days of guided checkpoints and AI
-        role-play, without a monthly subscription.
+        Try the scout free. Buy your Mission once and keep its guided
+        checkpoints and AI practice forever. Daily fair-use limit.
       </p>
       <p>
         <Link href="/missions/france-arrival-sprint">
@@ -30,7 +30,7 @@ export function GoalPricing() {
           DELF A1 Starter Sprint · €19 →
         </Link>
       </p>
-      <Link href="/account/withdraw">Earned wallet credit & receipts →</Link>
+      <Link href="/account/withdraw">Rewards & receipts →</Link>
     </section>
   );
 }
@@ -162,7 +162,7 @@ export default function GoalJourney() {
             My journey
           </Link>
           <Link href="/stories?view=stories">Stories</Link>
-          <Link href="/conversations">AI practice & credits</Link>
+          <Link href="/conversations">AI practice</Link>
           <Link href="/stories?view=settings">Account</Link>
         </nav>
       </header>
@@ -200,8 +200,8 @@ export default function GoalJourney() {
             <h1>{goalOptions[p.goal].title}</h1>
             <p>
               Your practice partner will focus on{" "}
-              {goalOptions[p.goal].detail.toLowerCase()}. Use your 3 starter
-              credits to try it; every saved AI reply uses 1 credit.
+              {goalOptions[p.goal].detail.toLowerCase()}. AI practice is
+              included with a daily fair-use limit.
             </p>
             <Link
               className="goal-start"
@@ -424,8 +424,8 @@ export default function GoalJourney() {
                               </button>
                             )}
                             <Link href={`/conversations?topic=${active.topic}`}>
-                              Try a new variation with AI · 1 credit per saved
-                              reply →
+                              Try a new variation with AI · daily practice
+                              included →
                             </Link>
                           </>
                         ) : (
@@ -520,9 +520,9 @@ export default function GoalJourney() {
                           </>
                         )}
                         <small>
-                          Authored practice does not use AI credits. Speech
-                          matching supports beginner pronunciation; opening help
-                          stays recorded.
+                          Authored practice is included. Speech matching
+                          supports beginner pronunciation; opening help stays
+                          recorded.
                         </small>
                       </div>
                     </>
@@ -559,7 +559,8 @@ export default function GoalJourney() {
               </div>
               <p className="goal-note">
                 Your first scout is free. A one-time Mission unlocks the
-                remaining checkpoints and includes AI practice for 21 days.
+                remaining checkpoints forever, with AI practice included and a
+                daily fair-use limit.
               </p>
               {tab === "exam" && (
                 <aside className="goal-exam-note">

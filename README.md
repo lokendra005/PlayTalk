@@ -6,7 +6,7 @@ A local, single-player language adventure built with Next.js, React, TypeScript 
 
 ## Run locally
 
-Open **http://127.0.0.1:3000** for the updated country-first entry. Choose **Visit France** to open **http://127.0.0.1:3000/france**; returning players resume their saved journey. Choose a country and **Stories & genres**, then pick an adventure. The French hub features **Story 01: The Lantern Promise**, followed by the six three-chapter stories. Mystery, Adventure and Everyday life & comedy filters are available. Other countries have six story adventures; France is the current explorable city campaign. *The Lantern Promise* is one complete first-evening adventure: an explorable isometric block world, four locations, recurring characters, six sequential levels (three first words followed by seven story speaking goals), NVIDIA Magpie narration/dialogue, English hints and a saved journal. Three optional neighbour quests let you choose an upgrade through French dialogue, collect materials and place it in the city. Your choices and the order you help people persist, and characters remember your help. The map opens after Level 1. See [pilot scope and controls](docs/FRANCE_PILOT.md). Chapter selection, phrase review, settings and saved stories stay inside the same updated interface. The retired landing and onboarding screens are removed; old `view=home`, `view=onboard` and unknown view links resolve to the current story selector. Saved play IDs continue to open the current block-style player.
+Open **http://127.0.0.1:3000** for the updated country-first entry. Choose **Visit France** to open **http://127.0.0.1:3000/france**; returning players resume their saved journey. Choose a country and **Stories & genres**, then pick an adventure. The French hub features **Story 01: The Lantern Promise**, followed by the six three-chapter stories. Mystery, Adventure and Everyday life & comedy filters are available. Other countries have six story adventures; France is the current explorable city campaign. _The Lantern Promise_ is one complete first-evening adventure: an explorable isometric block world, four locations, recurring characters, six sequential levels (three first words followed by seven story speaking goals), NVIDIA Magpie narration/dialogue, English hints and a saved journal. Three optional neighbour quests let you choose an upgrade through French dialogue, collect materials and place it in the city. Your choices and the order you help people persist, and characters remember your help. The map opens after Level 1. See [pilot scope and controls](docs/FRANCE_PILOT.md). Chapter selection, phrase review, settings and saved stories stay inside the same updated interface. The retired landing and onboarding screens are removed; old `view=home`, `view=onboard` and unknown view links resolve to the current story selector. Saved play IDs continue to open the current block-style player.
 
 Requires Node **24.7+** (uses built-in `node:sqlite`, experimental in the tested runtime), npm and a desktop browser. No paid API, account or hosting is required for free gameplay.
 
@@ -18,7 +18,7 @@ npm run content:validate
 npm run dev
 ```
 
-Open http://127.0.0.1:3000 and start as a guest—no signup page. Choose France and your goal, try the free scout, then unlock a one-time Mission through hosted Stripe sandbox Checkout. Complete existing guided lessons before the deadline to earn eligible internal wallet credit. The example enables labeled local draft previews with `DEMO_CONTENT=true`; set false to hide unreviewed editions. Do not overwrite an existing `.env.local` when upgrading. Accounts, progress and payment identity persist in `data/playtalk.sqlite` unless DATABASE_PATH is set. Guest progress is linked to this browser cookie; clearing cookies loses guest access. Existing registered accounts remain compatible.
+Open http://127.0.0.1:3000 and start as a guest—no signup page. Choose France and your goal, try the free scout, then unlock a one-time Mission through hosted Stripe sandbox Checkout. Purchased Missions are yours forever. Finish a Mission to earn a Stripe-issued 25% discount on the next one. The example enables labeled local draft previews with `DEMO_CONTENT=true`; set false to hide unreviewed editions. Do not overwrite an existing `.env.local` when upgrading. Accounts, progress and payment identity persist in `data/playtalk.sqlite` unless DATABASE_PATH is set. Guest progress is linked to this browser cookie; restore a paid purchase with its checkout email and order reference on Rewards & receipts. Existing registered accounts remain compatible.
 
 Production-mode local run: `npm run build`, then `npm start`. This is a build mode, not a claim of production readiness.
 
@@ -83,14 +83,39 @@ Browser tests use installed Google Chrome, loopback port 41793 and an isolated `
 
 The numbered files describe the complete target. RELEASE_GATES.md records deliberate compact-engine choices and remaining gaps. No completed coding task substitutes for linguistic sign-off, learner validation, actual payment evidence or production readiness.
 
-## Payments — hackathon Mission pilot
+## Payments — pay once, keep forever
 
-Guest → choose goal → free scout → Mission offer → hosted Stripe test Checkout → verified enrollment → lessons → internal completion credit. France Arrival Sprint and DELF A1 Starter Sprint each cost EUR19 once for21days. The six France travel checkpoints earn EUR5 towards another Mission. A1 is starter practice, not an official certificate. Existing subscriptions and paid AI-reply credits are preserved; new monthly purchases and direct credit sales are closed.
+A Mission is a one-time purchase, never a subscription. France Arrival Sprint and DELF A1 Starter Sprint each have a EUR19 base price. Purchased checkpoints and their relevant AI practice remain unlocked permanently, subject to refund/withdrawal and the unchanged immediate-access waiver. The A1 starter is practice, not an official certificate.
 
-Set `MISSIONS_PRICING_ENABLED=true`, `MISSION_DEMO_MODE=true`, `DEMO_CONTENT=true`, `STRIPE_SECRET_KEY` (test only), `STRIPE_WEBHOOK_SECRET`, and `APP_URL`. `npm run db:migrate`, `npm run build`, `npm start`, and `npm run worker`. Forward signed events with `stripe listen --forward-to localhost:3000/api/stripe/webhook`. Test cards:4242424242424242 succeeds;4000000000009995 declines;4000000000003220 requests3DS. Use future expiry and any3digit CVC. No access is granted from the return URL alone.
+Finish a Mission to earn **25% off your next one, issued by Stripe**. The completion hook creates one customer-restricted, single-use promotion code, valid for180days. The next eligible checkout applies it automatically. Existing wallet/AI-credit rows remain for audit compatibility, but no new wallet or per-reply credits are sold or issued.
 
-Mission pricing defaults off in production; the sandbox build requires explicit enablement. Stripe Tax currently lacks the merchant head-office address, and confirmation-email delivery is not configured. Demo mode disables tax calculation and stores owned confirmations locally. Configure Stripe Tax, reviewed terms and transactional email before real launch; live keys are currently refused. Enable relevant dynamic methods in Stripe Dashboard (Cards, wallets, Link, SEPA, Klarna, PayPal; Bizum/UPI depend on account eligibility). Do not invent merchant details.
+AI practice uses a daily fair-use allowance, reset at00:00UTC:10 replies for free users,40 for Mission owners in their purchased language/scenarios. Failed replies and exact retries do not consume another reply. Limits are configurable through `FREE_AI_REPLIES_PER_DAY` and `MISSION_AI_REPLIES_PER_DAY`.
 
-The unchecked immediate-access waiver is stored exactly with its version. Without it, access starts14days after payment and the wallet/receipts page offers withdrawal during that window. Completion credit cannot be sold, transferred or cashed out and expires after12months. Sponsors, organizations, guarantees and unmatched seed curricula are deferred. Deployment: [persistent hosting and live demo](docs/DEPLOYMENT.md).
+Gift checkout produces a Mission-specific single-use code and a `/redeem` link after Stripe confirms payment. Share it directly: sandbox email delivery is off. Rewards & receipts displays Stripe receipt information, order references and eligible14day withdrawals. Restore purchase access in another browser using checkout email and the order reference; treat that pair as a recovery secret.
 
-Current Mission pilot results and boundaries: [verification record](docs/MISSION_PILOT_QA.md).
+### Demo setup
+
+1. Use Stripe **test mode**. Configure `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `APP_URL`, `MISSIONS_PRICING_ENABLED=true`, `MISSION_DEMO_MODE=true`, `DEMO_CONTENT=true`. Live keys are refused.
+2. In Stripe Dashboard, enable **Adaptive Pricing**. Prices remain EUR in the app; Stripe localizes eligible Checkout payments. EUR must be an enabled settlement currency for the merchant. To test another location, use a sandbox checkout email such as `test+location_US@example.com` or `test+location_GB@example.com`. `GET /api/pricing/preview?country=US` is a base-price preview, not an FX quote.
+3. Enable dynamic payment methods in Dashboard: Cards, Apple/Google Pay, Link, Klarna, SEPA, iDEAL, Bancontact and UPI where supported by the account, buyer and currency. Availability and eligibility belong to Stripe; the app does not force a card-only list.
+4. Enable **Stripe Tax (test)** and complete the merchant business/head-office settings, then set `STRIPE_TAX_ENABLED=true`. Leave itfalse until configured; do not invent merchant details. Tax-inclusive base prices and automatic tax are controlled by this flag.
+5. Run `stripe listen --forward-to localhost:3000/api/stripe/webhook`. Copy that listener's signing secret into `.env.local` and restart the app/worker. Required events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`.
+6. Test with `4242 4242 4242 4242`, expiry `12/34`, CVC `123`, name `Demo Learner`, and an email you control. Use `4000 0000 0000 9995` for a decline. No real charge occurs.
+
+```sh
+npm ci
+# On first setup only; do not overwrite an existing file:
+cp .env.example .env.local
+npm run db:migrate
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+npm start
+# Separate terminal, same environment and database:
+npm run worker
+# Browser regression checks:
+npm run test:e2e
+```
+
+For local AI/speech, also start the configured model service and install the native speech binaries as documented above. [Hackathon payment decisions](docs/hackathon-fixes.md) explain the migration and remaining boundaries; [persistent hosting instructions](docs/DEPLOYMENT.md) describe deployment. No existing subscription is automatically cancelled by this change.

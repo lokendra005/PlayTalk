@@ -1,7 +1,7 @@
-import {hasMissionAccess} from "./missions";
+import { hasMissionAccess } from "./missions";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
-import { all, get, run, tx, now } from "./db";
+import { all, get, run, now } from "./db";
 import { appUrl, lock, stripe } from "./billing";
 import { requireAccount } from "./auth";
 import { practicePacks, type PackId } from "../goals";
@@ -19,58 +19,55 @@ type Purchase = {
   credits: number;
   synced_at: number;
 };
-export function wallet(user: string) {
-  if(!get("SELECT 1 FROM users WHERE id=?",user)) fail("SESSION","Open your journey first.",401);
-  return tx(() => {
-    run(
-      "INSERT OR IGNORE INTO credit_entries VALUES(?,?,3,'starter',?,?)",
-      randomUUID(),
+export function wallet(user: string, locale = "fr-FR", topic = "cafe") {
+  if (!get("SELECT 1 FROM users WHERE id=?", user))
+    fail("SESSION", "Open your journey first.", 401);
+  run(
+    "UPDATE conversation_turns SET status='failed',lease_token=NULL WHERE user_id=? AND status='pending' AND lease_until<=?",
+    user,
+    now(),
+  );
+  const dayStart = Math.floor(now() / 86400) * 86400;
+  const travel = ["airport", "customs", "directions", "hotel", "cafe"].includes(
+    topic,
+  );
+  const missionIncluded =
+    locale === "fr-FR" &&
+    ((travel && hasMissionAccess(user, "france-arrival-sprint")) ||
+      (topic.startsWith("exam") && hasMissionAccess(user, "delf-a1-starter")));
+  const configured = Number(
+    missionIncluded
+      ? process.env.MISSION_AI_REPLIES_PER_DAY
+      : process.env.FREE_AI_REPLIES_PER_DAY,
+  );
+  const limit =
+    Number.isSafeInteger(configured) && configured > 0
+      ? configured
+      : missionIncluded
+        ? 40
+        : 10;
+  const used = get<{ n: number }>(
+    "SELECT COUNT(*) n FROM conversation_turns WHERE user_id=? AND status='completed' AND created>=?",
+    user,
+    dayStart,
+  )!.n;
+  const held = get<{ n: number }>(
+    "SELECT COUNT(*) n FROM conversation_turns WHERE user_id=? AND status='pending' AND lease_until>?",
+    user,
+    now(),
+  )!.n;
+  return {
+    limit,
+    remaining: Math.max(0, limit - used - held),
+    used,
+    held,
+    resetsAt: dayStart + 86400,
+    missionIncluded,
+    ownedPacks: all<{ pack: PackId }>(
+      "SELECT DISTINCT pack FROM credit_purchases WHERE user_id=? AND credits>0 AND status IN ('paid','partially_refunded')",
       user,
-      `starter:${user}`,
-      now(),
-    );
-    run(
-      "UPDATE conversation_turns SET status='failed',lease_token=NULL WHERE user_id=? AND status='pending' AND lease_until<=?",
-      user,
-      now(),
-    );
-    const balance = get<{ n: number }>(
-      "SELECT COALESCE(SUM(delta),0) n FROM credit_entries WHERE user_id=?",
-      user,
-    )!.n;
-    const held = get<{ n: number }>(
-      "SELECT COUNT(*) n FROM conversation_turns WHERE user_id=? AND status='pending'",
-      user,
-    )!.n;
-    return {
-      missionIncluded: hasMissionAccess(user),
-      balance: Math.max(0, balance),
-      adjustment: Math.max(0, -balance),
-      available: Math.max(0, balance - held),
-      held,
-      pack: creditPack,
-      catalog: [],
-      checkoutEnabled: false,
-      pricingPending: true,
-      ownedPacks: all<{ pack: PackId }>(
-        "SELECT DISTINCT pack FROM credit_purchases WHERE user_id=? AND credits>0 AND status IN ('paid','partially_refunded')",
-        user,
-      ).map((p) => p.pack),
-      history: all<{ kind: string; delta: number; created: number }>(
-        "SELECT kind,delta,created FROM credit_entries WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 10",
-        user,
-      ),
-      purchases: all<{
-        id: string;
-        pack: PackId;
-        status: string;
-        credits: number;
-      }>(
-        "SELECT id,pack,status,credits FROM credit_purchases WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 10",
-        user,
-      ),
-    };
-  });
+    ).map((p) => p.pack),
+  };
 }
 function allocation(p: Purchase, credits: number, status: string) {
   const current = get<Purchase>(
@@ -363,8 +360,8 @@ export async function topup(
         mode: "payment",
         customer,
         client_reference_id: user,
-        adaptive_pricing: { enabled: false },
-        allowed_payment_method_types: ["card"],
+        automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
+        billing_address_collection: "auto",
         metadata: { userId: user, purchaseId: p.id, pack: creditPack.id },
         payment_intent_data: {
           metadata: { userId: user, purchaseId: p.id, pack: creditPack.id },
@@ -374,6 +371,7 @@ export async function topup(
             quantity: 1,
             price_data: {
               currency: "usd",
+              tax_behavior: "inclusive",
               unit_amount: creditPack.cents,
               product_data: {
                 name: `PlayTalk · ${creditPack.title}`,

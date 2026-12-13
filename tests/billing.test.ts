@@ -1058,8 +1058,8 @@ describe("sandbox billing integration with isolated SDK fixtures", () => {
     await checkout(u);
     expect(mocks.createCheckout).toHaveBeenCalledTimes(1);
     const params = mocks.createCheckout.mock.calls[0][0];
-    expect(params.allowed_payment_method_types).toEqual(["card"]);
-    expect(params.adaptive_pricing).toEqual({ enabled: false });
+    expect(params.allowed_payment_method_types).toBeUndefined();
+    expect(params.adaptive_pricing).toBeUndefined();
     expect(params.success_url).toBe(
       `${appUrl()}/stories?view=billing&payment=pending`,
     );

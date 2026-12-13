@@ -29,6 +29,14 @@ import { wallet, topup, reconcileCredits } from "../lib/server/credits";
 import { createSession } from "../lib/server/security";
 import { all, get, run, now } from "../lib/server/db";
 process.env.DATABASE_PATH = ":memory:";
+const legacyBalance = (id: string) =>
+  Math.max(
+    0,
+    get<{ n: number }>(
+      "SELECT COALESCE(SUM(delta),0) n FROM credit_entries WHERE user_id=?",
+      id,
+    )!.n,
+  );
 let user: string;
 let purchase: string;
 function paid(overrides: object = {}) {
@@ -108,16 +116,16 @@ beforeEach(() => {
   mocks.refunds.mockResolvedValue({ data: [], has_more: false });
   mocks.disputes.mockResolvedValue({ data: [], has_more: false });
 });
-it("grants exactly three starter credits once across repeated reads", () => {
-  expect(wallet(user).available).toBe(3);
-  expect(wallet(user).available).toBe(3);
+it("daily allowance reads do not create starter credit entries", () => {
+  expect(wallet(user).remaining).toBe(10);
+  expect(wallet(user).remaining).toBe(10);
   expect(
     all("SELECT * FROM credit_entries WHERE user_id=?", user),
-  ).toHaveLength(1);
+  ).toHaveLength(0);
 });
 it("allows guest starter wallets but rejects retired guest top-ups", async () => {
   const g = createSession().user;
-  expect(wallet(g).available).toBe(3);
+  expect(legacyBalance(g)).toBe(0);
   await expect(topup(g, randomUUID())).rejects.toThrow(/Sign in/);
   expect(mocks.create).not.toHaveBeenCalled();
 });
@@ -125,11 +133,15 @@ it("creates a one-time fixed-price pack with stable retry identity and no subscr
   await topup(user, purchase);
   const [body, key] = mocks.create.mock.calls[0];
   expect(body.mode).toBe("payment");
+  expect(body.payment_method_types).toBeUndefined();
+  expect(body.allowed_payment_method_types).toBeUndefined();
+  expect(body.adaptive_pricing).toBeUndefined();
+  expect(body.billing_address_collection).toBe("auto");
   expect(body.line_items[0].price_data.unit_amount).toBe(299);
   expect(body.metadata.pack).toBe("conversation-50");
   expect(key.idempotencyKey).toBe(`credits-${purchase}`);
   expect(body.success_url).toContain("/conversations?payment=pending");
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
 });
 it("reuses the same owned open Checkout on another click", async () => {
   await topup(user, purchase);
@@ -165,14 +177,14 @@ it("recovers a lost local receipt for a completed payment", async () => {
   );
   mocks.list.mockResolvedValue({ has_more: false, data: [paid()] });
   await topup(user, purchase);
-  expect(wallet(user).available).toBe(53);
+  expect(legacyBalance(user)).toBe(50);
   expect(mocks.create).not.toHaveBeenCalled();
 });
 it("grants 50 only after verified paid payment; duplicate reconciliation grants once", async () => {
   purchased();
   await reconcileCredits(user);
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(53);
+  expect(legacyBalance(user)).toBe(50);
   expect(
     all("SELECT * FROM credit_entries WHERE user_id=? AND kind='topup'", user),
   ).toHaveLength(1);
@@ -185,7 +197,7 @@ it.each(["open", "expired"])(
       paid({ status, payment_status: "unpaid" }),
     );
     await reconcileCredits(user);
-    expect(wallet(user).available).toBe(3);
+    expect(legacyBalance(user)).toBe(0);
   },
 );
 it.each([
@@ -202,7 +214,7 @@ it.each([
   purchased();
   mocks.retrieve.mockResolvedValue(paid(overrides));
   await expect(reconcileCredits(user)).rejects.toThrow(/review/i);
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
   expect(
     get<{ status: string }>(
       "SELECT status FROM credit_purchases WHERE id=?",
@@ -214,7 +226,7 @@ it("rejects unbounded line item or refund histories", async () => {
   purchased();
   mocks.items.mockResolvedValue({ has_more: true, data: [] });
   await expect(reconcileCredits(user)).rejects.toThrow(/review/);
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
 });
 it("partial and full refunds remove credits proportionally and only once", async () => {
   purchased();
@@ -224,15 +236,15 @@ it("partial and full refunds remove credits proportionally and only once", async
     data: [{ amount: 100, status: "succeeded" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(36);
+  expect(legacyBalance(user)).toBe(33);
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(36);
+  expect(legacyBalance(user)).toBe(33);
   mocks.refunds.mockResolvedValue({
     has_more: false,
     data: [{ amount: 299, status: "succeeded" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
 });
 it("holds pending refunds and restores a failed refund without duplicate grants", async () => {
   purchased();
@@ -242,15 +254,15 @@ it("holds pending refunds and restores a failed refund without duplicate grants"
     data: [{ amount: 299, status: "pending" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
   mocks.refunds.mockResolvedValue({
     has_more: false,
     data: [{ amount: 299, status: "failed" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(53);
+  expect(legacyBalance(user)).toBe(50);
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(53);
+  expect(legacyBalance(user)).toBe(50);
 });
 it("blocks disputed credits then restores them on a verified win", async () => {
   purchased();
@@ -263,13 +275,13 @@ it("blocks disputed credits then restores them on a verified win", async () => {
     data: [{ status: "needs_response" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(3);
+  expect(legacyBalance(user)).toBe(0);
   mocks.disputes.mockResolvedValue({
     has_more: false,
     data: [{ status: "won" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(53);
+  expect(legacyBalance(user)).toBe(50);
 });
 it("refund after spent credits cannot reset the learner to a free positive balance", async () => {
   wallet(user);
@@ -287,13 +299,13 @@ it("refund after spent credits cannot reset the learner to a free positive balan
     data: [{ amount: 299, status: "succeeded" }],
   });
   await reconcileCredits(user);
-  expect(wallet(user).available).toBe(0);
+  expect(legacyBalance(user)).toBe(0);
   expect(
     get<{ n: number }>(
       "SELECT SUM(delta) n FROM credit_entries WHERE user_id=?",
       user,
     )!.n,
-  ).toBe(-48);
+  ).toBe(-51);
 });
 it("another account cannot reuse a purchase request", async () => {
   purchased();
@@ -362,7 +374,7 @@ it.each([
       ],
     });
     await reconcileCredits(user);
-    expect(wallet(user).available).toBe(3 + credits);
+    expect(legacyBalance(user)).toBe(credits);
     expect(wallet(user).ownedPacks).toContain(pack);
     expect(await topup(user, randomUUID(), pack)).toEqual({
       completed: true,

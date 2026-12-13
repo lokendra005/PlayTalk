@@ -41,8 +41,8 @@ test("new personal journey begins with a free hello, rejects random input and ac
   await page.reload();
   await expect(page.getByText("1 / 6", { exact: true })).toBeVisible();
   expect(
-    (await (await page.request.get("/api/credits")).json()).data.available,
-  ).toBe(3);
+    (await (await page.request.get("/api/credits")).json()).data.remaining,
+  ).toBe(10);
 });
 test("free travel pilot enforces sequence and completed progress survives reload", async ({
   page,
@@ -276,6 +276,6 @@ test("play every France travel mission and every DELF starter task through the U
     page.getByRole("heading", { name: "A1 starter practice completed" }),
   ).toBeVisible();
   expect(
-    (await (await page.request.get("/api/credits")).json()).data.available,
-  ).toBe(3);
+    (await (await page.request.get("/api/credits")).json()).data.remaining,
+  ).toBe(10);
 });

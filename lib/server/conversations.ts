@@ -1,4 +1,3 @@
-import {hasMissionAccess} from "./missions";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { languages, type Locale } from "../locales";
@@ -6,7 +5,7 @@ import { conversationTopics, goalOptions, type GoalId } from "../goals";
 import { all, get, run, tx, now } from "./db";
 import { fail, once } from "./game";
 import { hashToken } from "./security";
-import { wallet, reconcileCredits } from "./credits";
+import { wallet } from "./credits";
 
 const replySchema = z
   .object({
@@ -87,7 +86,8 @@ export function startConversation(
   user: string,
   input: { requestId: string; locale: Locale; topic: keyof typeof topics },
 ) {
-  if(!get("SELECT 1 FROM users WHERE id=?",user)) fail("SESSION","Open your journey first.",401);
+  if (!get("SELECT 1 FROM users WHERE id=?", user))
+    fail("SESSION", "Open your journey first.", 401);
   if (input.topic.startsWith("exam") && input.locale !== "fr-FR")
     fail(
       "PILOT_SCOPE",
@@ -147,7 +147,8 @@ export async function sendTurn(
   },
   signal?: AbortSignal,
 ) {
-  if(!get("SELECT 1 FROM users WHERE id=?",user)) fail("SESSION","Open your journey first.",401);
+  if (!get("SELECT 1 FROM users WHERE id=?", user))
+    fail("SESSION", "Open your journey first.", 401);
   const c =
     get<Conversation>(
       "SELECT * FROM conversations WHERE id=? AND user_id=?",
@@ -168,22 +169,17 @@ export async function sendTurn(
   if (prior && (prior.user_id !== user || prior.hash !== hash))
     fail("REQUEST_CONFLICT", "Use a new request ID for a changed reply.", 409);
   if (prior?.status === "completed")
-    return { ...readConversation(user, c.id), wallet: wallet(user) };
+    return {
+      ...readConversation(user, c.id),
+      allowance: wallet(user, c.locale, c.topic),
+    };
   if (!(await conversationStatus()).available)
     fail(
       "AI_UNAVAILABLE",
-      "Your conversation partner is resting. Try again shortly; no credit was used.",
+      "Your conversation partner is resting. Try again shortly; your daily allowance was not used.",
       503,
     );
-  if (
-    get(
-      "SELECT 1 FROM credit_purchases WHERE user_id=? AND synced_at<?",
-      user,
-      now() - 300,
-    )
-  )
-    await reconcileCredits(user);
-  wallet(user);
+  wallet(user, c.locale, c.topic);
   const token = randomUUID();
   tx(() => {
     const completed = get<Turn>(
@@ -205,18 +201,14 @@ export async function sendTurn(
     )
       fail(
         "AI_BUSY",
-        "A reply is already on its way. No extra credit was used.",
+        "A reply is already on its way. Your daily allowance was not used.",
         409,
       );
-    const balance = get<{ n: number }>(
-      "SELECT COALESCE(SUM(delta),0) n FROM credit_entries WHERE user_id=?",
-      user,
-    )!.n;
-    if (balance < 1 && !hasMissionAccess(user))
+    if (wallet(user, c.locale, c.topic).remaining < 1)
       fail(
-        "CREDITS_EMPTY",
-        "You’re out of conversation credits. Top up to keep chatting; lessons stay free.",
-        402,
+        "AI_DAILY_LIMIT",
+        "Your daily AI practice limit is reached. Replies reset at midnight UTC.",
+        429,
       );
     if (completed)
       run(
@@ -243,7 +235,10 @@ export async function sendTurn(
     get<Turn>("SELECT * FROM conversation_turns WHERE id=?", input.requestId)
       ?.status === "completed"
   )
-    return { ...readConversation(user, c.id), wallet: wallet(user) };
+    return {
+      ...readConversation(user, c.id),
+      allowance: wallet(user, c.locale, c.topic),
+    };
   try {
     const recent = all<{ text: string; reply: string }>(
       "SELECT text,reply FROM conversation_turns WHERE conversation_id=? AND status='completed' ORDER BY created DESC,rowid DESC LIMIT 6",
@@ -311,14 +306,14 @@ export async function sendTurn(
     if (!response.ok)
       fail(
         "AI_UNAVAILABLE",
-        "The reply didn’t arrive. Retry safely; no credit was used.",
+        "The reply didn’t arrive. Retry safely; your daily allowance was not used.",
         503,
       );
     const result = await response.json();
     if (result.choices?.[0]?.finish_reason !== "stop")
       fail(
         "AI_UNAVAILABLE",
-        "The reply was incomplete. Retry safely; no credit was used.",
+        "The reply was incomplete. Retry safely; your daily allowance was not used.",
         503,
       );
     const reply = replySchema.parse(
@@ -335,29 +330,20 @@ export async function sendTurn(
       )
         fail(
           "AI_RETRY",
-          "The reply expired. Retry safely; no credit was used.",
+          "The reply expired. Retry safely; your daily allowance was not used.",
           409,
         );
-      const balance = get<{ n: number }>(
-        "SELECT COALESCE(SUM(delta),0) n FROM credit_entries WHERE user_id=?",
-        user,
-      )!.n;
-      if (balance < 1 && !hasMissionAccess(user))
+      const allowance = wallet(user, c.locale, c.topic);
+      if (allowance.used >= allowance.limit)
         fail(
-          "CREDITS_EMPTY",
-          "Your credit balance changed while replying. No credit was used.",
-          402,
+          "AI_DAILY_LIMIT",
+          "Your daily AI practice limit is reached. Replies reset at midnight UTC.",
+          429,
         );
-      if(!hasMissionAccess(user))run(
-        "INSERT INTO credit_entries VALUES(?,?,-1,'conversation',?,?)",
-        randomUUID(),
-        user,
-        `turn:${input.requestId}`,
-        now(),
-      );
       run(
-        "UPDATE conversation_turns SET status='completed',reply=?,lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?",
+        "UPDATE conversation_turns SET status='completed',reply=?,created=?,lease_token=NULL,lease_until=0 WHERE id=? AND lease_token=?",
         JSON.stringify(reply),
+        now(),
         input.requestId,
         token,
       );
@@ -373,14 +359,17 @@ export async function sendTurn(
       typeof error === "object" &&
       "code" in error &&
       typeof error.code === "string" &&
-      error.code.startsWith("CREDITS")
+      error.code === "AI_DAILY_LIMIT"
     )
       throw error;
     fail(
       "AI_UNAVAILABLE",
-      "The reply couldn’t be saved. Retry safely; no credit was used.",
+      "The reply couldn’t be saved. Retry safely; your daily allowance was not used.",
       503,
     );
   }
-  return { ...readConversation(user, c.id), wallet: wallet(user) };
+  return {
+    ...readConversation(user, c.id),
+    allowance: wallet(user, c.locale, c.topic),
+  };
 }

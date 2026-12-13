@@ -12,7 +12,7 @@ import { get, run, now } from "../lib/server/db";
 import { start, library } from "../lib/server/game";
 import { missions } from "../lib/goals";
 process.env.DATABASE_PATH = ":memory:";
-process.env.MISSIONS_PRICING_ENABLED="false";
+process.env.MISSIONS_PRICING_ENABLED = "false";
 process.env.DEMO_CONTENT = "true";
 function learner() {
   const user = createSession().user;
@@ -52,13 +52,13 @@ it("saves a personal goal and preserves it without spending starter credits", ()
   });
   saveGoal(u, { goal: "driver", locale: "de-DE", level: "basics" });
   expect(goalProfile(u).profile?.goal).toBe("driver");
-  expect(wallet(u).available).toBe(3);
+  expect(wallet(u).remaining).toBe(10);
 });
 it("pilot previews are free and later missions stay behind their prerequisites", () => {
   const u = learner();
   expect(readMission(u, "travel-hello").model).toBe("Bonjour");
   expect(() => readMission(u, "travel-arrival")).toThrow(/earlier mission/);
-  expect(wallet(u).available).toBe(3);
+  expect(wallet(u).remaining).toBe(10);
 });
 it("random speech cannot complete a mission; a beginner near match can", async () => {
   const u = learner();
@@ -75,7 +75,7 @@ it("random speech cannot complete a mission; a beginner near match can", async (
     answer("speech", "bon jour"),
   );
   expect(good.matched).toBe(true);
-  expect(wallet(u).available).toBe(3);
+  expect(wallet(u).remaining).toBe(10);
 });
 it("mission order is enforced even with a paid pack", () => {
   const u = learner();
@@ -96,7 +96,7 @@ it("the entire arrival journey completes with separate practice evidence and zer
     expect(r.matched, m.id).toBe(true);
   }
   expect(goalProfile(u).progress.filter((p) => p.completed)).toHaveLength(6);
-  expect(wallet(u).available).toBe(3);
+  expect(wallet(u).remaining).toBe(10);
 });
 it("DELF practice covers four skill workshops and a supported, unscored four-task checkpoint", async () => {
   const u = learner();
@@ -115,7 +115,7 @@ it("DELF practice covers four skill workshops and a supported, unscored four-tas
   const p = goalProfile(u).progress;
   expect(p.filter((x) => x.completed)).toHaveLength(8);
   expect(p.find((x) => x.mission === "mock-listening")?.support).toBe(1);
-  expect(wallet(u).available).toBe(3);
+  expect(wallet(u).remaining).toBe(10);
 });
 it("same-request retries do not duplicate attempts, and changed payloads are rejected", async () => {
   const u = learner(),

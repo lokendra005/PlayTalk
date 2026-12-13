@@ -286,9 +286,9 @@ export async function checkout(user: string) {
     const session = await s.checkout.sessions.create(
       {
         mode: "subscription",
-        adaptive_pricing: { enabled: false },
+
         customer,
-        allowed_payment_method_types: ["card"],
+
         client_reference_id: user,
         metadata: { userId: user },
         subscription_data: { metadata: { userId: user } },
@@ -533,14 +533,19 @@ export async function webhook(raw: string, signature: string) {
   if (get("SELECT 1 FROM inbox WHERE id=? AND status='processed'", event.id))
     return { duplicate: true };
   const customer = eventCustomer(event);
+  const checkoutEvent = event.type.startsWith("checkout.session.")
+    ? (event.data.object as Stripe.Checkout.Session)
+    : null;
   tx(() => {
     run("INSERT OR IGNORE INTO inbox VALUES(?,'pending',?)", event.id, now());
     run(
-      "INSERT OR IGNORE INTO inbox_jobs(id,customer,charge,event_type) VALUES(?,?,?,?)",
+      "INSERT OR IGNORE INTO inbox_jobs(id,customer,charge,event_type,order_id,session_id) VALUES(?,?,?,?,?,?)",
       event.id,
       customer,
       eventCharge(event),
       event.type,
+      checkoutEvent?.metadata?.orderId || null,
+      checkoutEvent?.id || null,
     );
   });
   return { received: true, queued: true };
@@ -555,7 +560,7 @@ function eventCustomer(event: Stripe.Event) {
 function needsCustomer(type: string) {
   return (
     /^(customer\.subscription\.|invoice\.|charge\.|refund\.)/.test(type) ||
-    /^checkout\.session\.(completed|async_payment_succeeded|async_payment_failed)$/.test(
+    /^checkout\.session\.(completed|async_payment_succeeded|async_payment_failed|expired)$/.test(
       type,
     )
   );
@@ -573,6 +578,8 @@ export async function drainInbox() {
       charge: string | null;
       event_type: string | null;
       attempts: number;
+      order_id: string | null;
+      session_id: string | null;
     }>(
       "SELECT inbox_jobs.* FROM inbox_jobs JOIN inbox USING(id) WHERE inbox.status='pending' AND next_at<=? AND lease_until<=? ORDER BY inbox.received LIMIT 1",
       now(),
@@ -615,6 +622,82 @@ export async function drainInbox() {
         token,
       );
     }
+    let orderId = row.order_id,
+      sessionId = row.session_id,
+      missionHandled = false;
+    if (
+      type.startsWith("checkout.session.") &&
+      !customer &&
+      !orderId &&
+      !sessionId
+    ) {
+      const event = await stripe().events.retrieve(row.id);
+      if (event.livemode) throw new Error("Live event refused");
+      const object = event.data.object as Stripe.Checkout.Session;
+      orderId = object.metadata?.orderId || null;
+      sessionId = object.id;
+      run(
+        "UPDATE inbox_jobs SET order_id=?,session_id=? WHERE id=? AND lease_token=?",
+        orderId,
+        sessionId,
+        row.id,
+        token,
+      );
+    }
+    if (type.startsWith("checkout.session.") && orderId) {
+      const order = get<{
+        id: string;
+        user_id: string;
+        customer: string | null;
+        session_id: string | null;
+      }>(
+        "SELECT id,user_id,customer,session_id FROM mission_orders WHERE id=?",
+        orderId,
+      );
+      if (!order || !sessionId)
+        fail("EVENT_ORDER", "Waiting for payment order mapping.", 409);
+      const x = await stripe().checkout.sessions.retrieve(sessionId);
+      const remoteCustomer =
+        typeof x.customer === "string" ? x.customer : x.customer?.id || null;
+      if (
+        x.livemode ||
+        x.mode !== "payment" ||
+        x.metadata?.orderId !== order.id ||
+        x.metadata?.userId !== order.user_id ||
+        x.client_reference_id !== order.user_id ||
+        (order.session_id && order.session_id !== x.id) ||
+        (order.customer && order.customer !== remoteCustomer)
+      )
+        fail("EVENT_ORDER", "Payment ownership needs review.", 409);
+      if (
+        x.payment_status !== "paid" &&
+        (x.status === "expired" ||
+          type === "checkout.session.async_payment_failed")
+      ) {
+        await lock(order.user_id, async (commit) =>
+          commit(() => {
+            run(
+              "UPDATE mission_orders SET status='cancelled',session_id=COALESCE(session_id,?) WHERE id=? AND status='pending'",
+              x.id,
+              order.id,
+            );
+          }),
+        );
+      } else {
+        if (!order.session_id)
+          await lock(order.user_id, async (commit) =>
+            commit(() =>
+              run(
+                "UPDATE mission_orders SET session_id=? WHERE id=? AND session_id IS NULL",
+                x.id,
+                order.id,
+              ),
+            ),
+          );
+        await (await import("./missions")).syncMissionOrders(order.user_id);
+      }
+      missionHandled = true;
+    }
     if (!customer && charge) {
       const payment = await stripe().charges.retrieve(charge);
       customer =
@@ -622,16 +705,43 @@ export async function drainInbox() {
           ? payment.customer
           : payment.customer?.id || null;
     }
-    if (needsCustomer(type) && !customer)
+    if (!missionHandled && needsCustomer(type) && !customer)
       fail("EVENT_CUSTOMER", "Waiting for payment customer.", 409);
-    if (customer) {
-      const user = get<{ id: string }>(
-        "SELECT id FROM users WHERE customer=?",
-        customer,
-      );
+    if (!missionHandled && customer) {
+      let user =
+        get<{ id: string }>(
+          "SELECT id FROM users WHERE customer=?",
+          customer,
+        ) ||
+        get<{ id: string }>(
+          "SELECT user_id id FROM mission_orders WHERE customer=? LIMIT 1",
+          customer,
+        );
+      if (!user && type?.startsWith("checkout.session.")) {
+        const event = await stripe().events.retrieve(row.id);
+        const object = event.data.object as Stripe.Checkout.Session;
+        const order = get<{
+          user_id: string;
+          customer: string | null;
+          session_id: string | null;
+        }>(
+          "SELECT * FROM mission_orders WHERE id=?",
+          object.metadata?.orderId || "",
+        );
+        if (
+          order &&
+          object.metadata?.userId === order.user_id &&
+          object.client_reference_id === order.user_id &&
+          (!order.session_id || order.session_id === object.id) &&
+          (!order.customer || order.customer === customer)
+        )
+          user = { id: order.user_id };
+      }
+
       if (!user) fail("UNKNOWN_CUSTOMER", "Waiting for customer mapping.", 409);
-      if(configured())await reconcile(user.id);
-      if(get("SELECT 1 FROM mission_orders WHERE user_id=?",user.id))await (await import("./missions")).syncMissionOrders(user.id);
+      if (configured()) await reconcile(user.id);
+      if (get("SELECT 1 FROM mission_orders WHERE user_id=?", user.id))
+        await (await import("./missions")).syncMissionOrders(user.id);
       if (get("SELECT 1 FROM credit_purchases WHERE user_id=?", user.id))
         await (await import("./credits")).reconcileCredits(user.id);
     }

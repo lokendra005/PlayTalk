@@ -1,13 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { languages, localeIds, type Locale } from "@/lib/locales";
 import { sceneArt } from "@/lib/art";
 import { useSpeech } from "./use-speech";
 import { call as api } from "@/lib/client-api";
-import { practicePacks, topicLabels, type PackId } from "@/lib/goals";
+import { topicLabels } from "@/lib/goals";
 import { useGoal } from "./goal-gate";
 import type { wallet } from "@/lib/server/credits";
 import type {
@@ -15,7 +14,7 @@ import type {
   readConversation,
   conversationList,
 } from "@/lib/server/conversations";
-type Wallet = ReturnType<typeof wallet> & {
+type Allowance = ReturnType<typeof wallet> & {
   ai: Awaited<ReturnType<typeof conversationStatus>>;
 };
 type Chat = ReturnType<typeof readConversation>;
@@ -86,9 +85,7 @@ const frenchOpeners: Partial<
 };
 export default function Conversations() {
   const goal = useGoal();
-  const router = useRouter();
-  const refreshGoal = goal?.refresh;
-  const [credits, setCredits] = useState<Wallet | null>(null),
+  const [allowance, setAllowance] = useState<Allowance | null>(null),
     [chat, setChat] = useState<Chat | null>(null),
     [saved, setSaved] = useState<ReturnType<typeof conversationList>>([]),
     [locale, setLocale] = useState<Locale>(
@@ -102,7 +99,7 @@ export default function Conversations() {
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [hint, setHint] = useState(false),
-    [topupOpen, setTopupOpen] = useState(false);
+    [detailsOpen, setDetailsOpen] = useState(false);
   const pending = useRef<{
       requestId: string;
       conversationId: string;
@@ -123,100 +120,45 @@ export default function Conversations() {
     onNotice: setNotice,
   });
   async function refresh() {
-    const w = await api<Wallet>("credits");
-    setCredits(w);
+    const w = await api<Allowance>(
+      `conversations/allowance?locale=${chat?.locale || locale}&topic=${chat?.topic || topic}`,
+    );
+    setAllowance(w);
     setSaved(await api("conversations"));
     return w;
   }
   useEffect(() => {
     let alive = true;
+    const params = new URLSearchParams(location.search),
+      requested = params.get("topic");
+    const chosen =
+      requested && requested in topicNames
+        ? (requested as keyof typeof topicNames)
+        : goal?.data.profile?.goal === "exam" &&
+            goal.data.profile.locale !== "fr-FR"
+          ? "cafe"
+          : (
+              {
+                travel: "airport",
+                driver: "driver",
+                cooking: "kitchen",
+                study: "campus",
+                exam: "exam",
+              } as const
+            )[goal?.data.profile?.goal || "travel"];
+    void Promise.resolve().then(() => {
+      if (alive) setTopic(chosen);
+    });
     void (async () => {
       try {
-        const params = new URLSearchParams(location.search);
-        const requestedPack = params.get("pack");
-        if (requestedPack && requestedPack in practicePacks) {
-          setTopupOpen(true);
-        }
-        const requestedTopic = params.get("topic");
-        if (requestedTopic && requestedTopic in topicNames)
-          setTopic(requestedTopic as keyof typeof topicNames);
-        else if (goal?.data.profile)
-          setTopic(
-            goal.data.profile.goal === "exam" &&
-              goal.data.profile.locale !== "fr-FR"
-              ? "cafe"
-              : (
-                  {
-                    travel: "airport",
-                    driver: "driver",
-                    cooking: "kitchen",
-                    study: "campus",
-                    exam: "exam",
-                  } as const
-                )[goal.data.profile.goal],
-          );
-
-        if (params.get("payment") === "cancelled") {
-          setNotice("Checkout closed. Check your balance before trying again.");
-          setTopupOpen(true);
-        }
-        if (params.get("payment") === "pending")
-          setNotice(
-            "Checking your top-up. Credits appear after payment is verified.",
-          );
-        let w = await api<Wallet>("credits");
-        for (
-          let i = 0;
-          alive &&
-          params.get("payment") === "pending" &&
-          w.purchases.some((p) => p.status === "pending") &&
-          i < 5;
-          i++
-        ) {
-          await new Promise((r) => setTimeout(r, 2000));
-          w = await api<Wallet>("credits");
-        }
-        if (!alive) return;
-        setCredits(w);
-        setSaved(await api("conversations"));
-        const verifiedPurchase =
-          w.purchases.find(
-            (p) => p.pack === (requestedPack || "conversation-50"),
-          ) || w.purchases[0];
-        if (verifiedPurchase?.status === "paid")
-          sessionStorage.removeItem(
-            "playtalk-topup-" + (requestedPack || "conversation-50"),
-          );
-        if (
-          params.get("payment") === "pending" &&
-          requestedPack &&
-          requestedPack !== "conversation-50" &&
-          w.ownedPacks.includes(requestedPack as PackId)
-        ) {
-          await refreshGoal?.();
-          router.push("/journey");
-          return;
-        }
-        if (
-          params.has("payment") &&
-          (!w.purchases.some((p) => p.status === "pending") ||
-            params.get("payment") === "cancelled")
-        )
-          history.replaceState(null, "", "/conversations");
-        if (params.get("payment") === "pending")
-          setNotice(
-            verifiedPurchase?.status === "paid"
-              ? "Payment confirmed. Your practice credits are ready."
-              : "Payment hasn’t been confirmed yet. Check again before retrying payment.",
-          );
         const stored = sessionStorage.getItem("playtalk-conversation");
         if (stored) {
           try {
             const c = await api<Chat>(`conversations/${stored}`);
             if (
               alive &&
-              (!params.has("topic") ||
-                (c.topic === requestedTopic &&
+              (!requested ||
+                (c.topic === requested &&
                   c.locale === goal?.data.profile?.locale))
             ) {
               setChat(c);
@@ -227,16 +169,36 @@ export default function Conversations() {
             sessionStorage.removeItem("playtalk-conversation");
           }
         }
+        if (alive) setSaved(await api("conversations"));
       } catch (e) {
         if (alive) setError((e as Error).message);
-      } finally {
-        if (alive) setChecking(false);
       }
     })();
     return () => {
       alive = false;
     };
-  }, [goal?.data.profile, refreshGoal, router]);
+  }, [goal?.data.profile]);
+  useEffect(() => {
+    let alive = true;
+    void api<Allowance>(
+      `conversations/allowance?locale=${chat?.locale || locale}&topic=${chat?.topic || topic}`,
+    )
+      .then((a) => {
+        if (alive) {
+          setAllowance(a);
+          setChecking(false);
+        }
+      })
+      .catch((e) => {
+        if (alive) {
+          setError(e.message);
+          setChecking(false);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [chat?.locale, chat?.topic, locale, topic]);
   async function start() {
     if (sending.current) return;
     setBusy(true);
@@ -282,17 +244,17 @@ export default function Conversations() {
     };
     setHasPending(true);
     try {
-      const result = await api<Chat & { wallet: ReturnType<typeof wallet> }>(
+      const result = await api<Chat & { allowance: ReturnType<typeof wallet> }>(
         "conversations/reply",
         pending.current,
       );
       setChat(result);
-      setCredits((old) => (old ? { ...old, ...result.wallet } : null));
+      setAllowance((old) => (old ? { ...old, ...result.allowance } : null));
       pending.current = null;
       setHasPending(false);
       setText("");
       setHint(false);
-      setNotice("Reply saved · 1 credit used.");
+      setNotice("Reply saved · AI practice included.");
     } catch (e) {
       setError((e as Error).message);
       try {
@@ -331,16 +293,14 @@ export default function Conversations() {
           <Link href="/stories?view=settings">Account</Link>
         </nav>
         <button
-          onClick={() => setTopupOpen(!topupOpen)}
-          aria-expanded={topupOpen}
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          aria-expanded={detailsOpen}
         >
           {checking
-            ? "Checking credits…"
-            : credits
-              ? credits.missionIncluded
-                ? "Mission practice included"
-                : `${credits.available} trial / saved replies`
-              : "Balance unavailable"}{" "}
+            ? "Checking daily allowance…"
+            : allowance
+              ? `${allowance.remaining} replies left today`
+              : "Daily allowance unavailable"}{" "}
           · Details
         </button>
       </header>
@@ -378,14 +338,10 @@ export default function Conversations() {
             <span>Noé · Your patient practice partner</span>
           </div>
           <p className="conversation-rule">
-            <strong>
-              {credits?.missionIncluded
-                ? "AI practice is included with your Mission."
-                : "3 free trial replies. Keep learning with a one-time Mission."}
-            </strong>
+            <strong>{"AI practice included. Daily fair-use limit."}</strong>
             <br />
-            English meanings, hints, listening and failed replies are free. Your
-            saved reply balance is preserved.
+            English meanings, hints, listening and failed replies do not use
+            your daily allowance. Replies reset at midnight UTC.
           </p>
           <Link href="/france">← Back to the free France journey</Link>
         </aside>
@@ -393,20 +349,19 @@ export default function Conversations() {
           className="conversation-panel"
           aria-label="Conversation practice"
         >
-          {topupOpen && (
+          {detailsOpen && (
             <section
               className="conversation-topup"
-              aria-label="Conversation credit status"
+              aria-label="Daily AI practice allowance"
             >
               <h2>Learn with a one-time Mission.</h2>
               <p>
-                Your saved reply balance is preserved. Active Missions include
-                AI practice. Use saved replies for AI conversations, or continue
-                the free scout. Choose a one-time Mission to unlock the complete
-                pilot.
+                AI practice included. Daily fair-use limit. Your allowance is
+                larger in the language and scenarios of a Mission you own.
+                Resets at midnight UTC.
               </p>
               <Link href="/journey">Continue my journey →</Link>
-              <button onClick={() => setTopupOpen(false)}>
+              <button onClick={() => setDetailsOpen(false)}>
                 Keep practising
               </button>
             </section>
@@ -425,7 +380,7 @@ export default function Conversations() {
                       )
                     }
                   >
-                    Retry saved reply · no duplicate charge
+                    Retry saved reply · counted once
                   </button>
                   <button
                     disabled={busy}
@@ -446,10 +401,10 @@ export default function Conversations() {
               {notice}
             </p>
           )}
-          {!checking && credits?.ai.available === false && (
+          {!checking && allowance?.ai.available === false && (
             <p className="conversation-notice">
-              Noé is offline for a moment. Your credits are safe. Please check
-              again before topping up.
+              Noé is offline for a moment. Your daily allowance is safe. Try
+              again shortly.
             </p>
           )}
           {!chat ? (
@@ -490,14 +445,13 @@ export default function Conversations() {
               </label>
               <button
                 className="conversation-primary"
-                disabled={busy || checking || !credits}
+                disabled={busy || checking || !allowance}
                 onClick={start}
               >
                 Meet Noé · free introduction
               </button>
               <small>
-                Sending your first message uses 1 credit when the AI reply is
-                saved.
+                A reply counts towards today’s allowance only after it is saved.
               </small>
             </div>
           ) : (
@@ -545,7 +499,7 @@ export default function Conversations() {
                       <p className="conversation-you">Voice reply sent</p>
                     )}
                     <article className="conversation-bubble">
-                      <small>NOÉ · 1 CREDIT USED</small>
+                      <small>NOÉ · YOUR PRACTICE PARTNER</small>
                       <p lang={chat.locale}>{t.reply}</p>
                       <p className="conversation-english">{t.english}</p>
                       <button
@@ -591,8 +545,8 @@ export default function Conversations() {
                     type="button"
                     disabled={
                       busy ||
-                      !(credits?.available || credits?.missionIncluded) ||
-                      !credits.ai.available ||
+                      !allowance?.remaining ||
+                      !allowance.ai.available ||
                       hasPending
                     }
                     onClick={speech.mic}
@@ -600,7 +554,7 @@ export default function Conversations() {
                     {speech.recording
                       ? speech.micStopping
                         ? "Listening to your reply…"
-                        : "Stop & send · 1 credit on reply"
+                        : "Stop & send my voice"
                       : "Speak your reply"}
                   </button>
                   <button
@@ -609,16 +563,12 @@ export default function Conversations() {
                       busy ||
                       speech.recording ||
                       !text.trim() ||
-                      !(credits?.available || credits?.missionIncluded) ||
-                      !credits.ai.available ||
+                      !allowance?.remaining ||
+                      !allowance.ai.available ||
                       hasPending
                     }
                   >
-                    {busy && hasPending
-                      ? "Noé is replying…"
-                      : credits?.missionIncluded
-                        ? "Send · included"
-                        : "Send · 1 credit"}
+                    {busy && hasPending ? "Noé is replying…" : "Send reply"}
                   </button>
                 </div>
                 {speech.recording && (
@@ -635,27 +585,24 @@ export default function Conversations() {
                   </>
                 )}
                 <small>
-                  Active Mission practice is included. Saved reply balances are
-                  used only outside Mission access. Audio is transcribed
-                  locally; messages stay on this Mac’s app server. AI can make
-                  mistakes.
+                  AI practice included. Daily fair-use limit. Audio is
+                  transcribed locally; messages stay on this Mac’s app server.
+                  AI can make mistakes.
                 </small>
               </form>
-              {credits &&
-                !(credits.available || credits.missionIncluded) &&
-                !busy && (
-                  <div className="conversation-topup">
-                    <h3>Your trial replies are complete.</h3>
-                    <p>
-                      Unlock a one-time Mission for more practice. Your free
-                      scout lesson remains available.
-                    </p>
-                    <button onClick={() => setTopupOpen(true)}>
-                      See credit status
-                    </button>
-                    <Link href="/france">Keep learning free</Link>
-                  </div>
-                )}
+              {allowance && !allowance.remaining && !busy && (
+                <div className="conversation-topup">
+                  <h3>Today’s practice is complete.</h3>
+                  <p>
+                    Your replies reset at midnight UTC. Lessons and stories
+                    remain available.
+                  </p>
+                  <button onClick={() => setDetailsOpen(true)}>
+                    See daily allowance
+                  </button>
+                  <Link href="/france">Keep learning free</Link>
+                </div>
+              )}
             </>
           )}
           <div className="conversation-balance">
@@ -663,12 +610,10 @@ export default function Conversations() {
               Explore one-time Missions →
             </Link>
             <span>
-              {credits
-                ? credits.missionIncluded
-                  ? "AI practice included with your Mission"
-                  : `${credits.available} trial / saved replies available`
-                : "Balance unavailable"}
-              {credits?.held ? " · 1 reply in progress" : ""}
+              {allowance
+                ? `${allowance.remaining} replies left today`
+                : "Daily allowance unavailable"}
+              {allowance?.held ? " · 1 reply in progress" : ""}
             </span>
             <button
               disabled={busy || checking}
@@ -680,7 +625,7 @@ export default function Conversations() {
                   .finally(() => setChecking(false));
               }}
             >
-              Check credits
+              Refresh daily allowance
             </button>
           </div>
           {saved.length > 0 && (
@@ -705,30 +650,6 @@ export default function Conversations() {
                   {languages[c.locale].name} · {topicNames[c.topic]}
                 </button>
               ))}
-            </details>
-          )}
-          {credits && credits.history.length > 0 && (
-            <details className="conversation-history">
-              <summary>Credit activity</summary>
-              <ul>
-                {credits.history.map((h, i) => (
-                  <li key={i}>
-                    <span>
-                      {{
-                        starter: "Welcome credits",
-                        topup: "Practice / credit purchase",
-                        conversation: "Saved AI reply",
-                        payment_reversal: "Payment refund or review",
-                        restored: "Payment reverified",
-                      }[h.kind] || h.kind}
-                    </span>
-                    <strong>
-                      {h.delta > 0 ? "+" : ""}
-                      {h.delta}
-                    </strong>
-                  </li>
-                ))}
-              </ul>
             </details>
           )}
         </section>

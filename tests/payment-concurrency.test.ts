@@ -217,7 +217,7 @@ it("eight processes migrate the same v2 database atomically and preserve pending
     );
     expect(results.every((result) => result?.ok)).toBe(true);
     const db = new DatabaseSync(path);
-    expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
+    expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(8);
     expect(
       db.prepare("SELECT id,status,attempts,lease_token FROM outbox").get(),
     ).toEqual({

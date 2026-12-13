@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { call } from "@/lib/client-api";
 import { goalIds, goalOptions, examSources, type GoalId } from "@/lib/goals";
 import { languages, localeIds, type Locale } from "@/lib/locales";
@@ -177,6 +178,9 @@ export default function GoalGate({
               </button>
             )}
           </form>
+          <p>
+            <Link href="/account/withdraw">Restore a purchase →</Link>
+          </p>
         </main>
       </div>
     );

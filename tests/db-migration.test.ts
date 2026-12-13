@@ -28,7 +28,7 @@ it("adds recoverable webhook jobs to a v1 database without changing existing rec
     expect(result.status, result.stderr).toBe(0);
     const migrated = new DatabaseSync(path);
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
+    expect(migrated.prepare("PRAGMA user_version").get()?.user_version).toBe(8);
     expect(
       migrated
         .prepare("PRAGMA table_info(outbox)")

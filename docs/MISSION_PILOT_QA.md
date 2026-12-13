@@ -1,3 +1,5 @@
+> Historical first-pilot record, superseded by [Stripe-first hackathon fixes](hackathon-fixes.md). Current access is permanent, rewards are Stripe promotions and AI uses daily fair-use limits.
+
 # Mission pilot verification — 13 December 2026
 
 ## Working demo

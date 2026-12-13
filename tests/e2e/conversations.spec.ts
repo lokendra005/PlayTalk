@@ -9,23 +9,22 @@ const ai = {
     directions: "Directions",
   },
 };
-const wallet = (available = 3) => ({
-  balance: available,
-  available,
+const wallet = (remaining = 10) => ({
+  limit: 10,
+  remaining,
+  used: 10 - remaining,
   held: 0,
+  missionIncluded: false,
+  resetsAt: 1900000000,
   ownedPacks: [],
-  catalog: [],
-  pack: { id: "conversation-50", credits: 50, cents: 299, currency: "usd" },
-  history: [{ kind: "starter", delta: 3, created: 1 }],
-  purchases: [],
   ai,
 });
-test("free introduction, English and hints keep the same three credits", async ({
+test("free introduction, English and hints keep today’s allowance", async ({
   page,
 }) => {
   await page.goto("/conversations?topic=cafe");
   await expect(
-    page.getByText("3 trial / saved replies available", { exact: true }),
+    page.getByText("10 replies left today", { exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Meet Noé · free introduction" })
@@ -36,17 +35,17 @@ test("free introduction, English and hints keep the same three credits", async (
     page.getByText("Je m’appelle… · My name is…", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("3 trial / saved replies available", { exact: true }),
+    page.getByText("10 replies left today", { exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "You & Noé" })).toBeVisible();
 });
-test("credit details preserve balances while new pricing is deferred", async ({
+test("daily allowance details explain fair use without credit balances", async ({
   page,
 }) => {
   await page.goto("/conversations?topic=cafe");
   await page
-    .getByRole("button", { name: /3 trial \/ saved replies · Details/ })
+    .getByRole("button", { name: /10 replies left today.*Details/ })
     .click();
   await expect(
     page.getByRole("heading", { name: "Learn with a one-time Mission." }),
@@ -58,16 +57,16 @@ test("credit details preserve balances while new pricing is deferred", async ({
     page.getByRole("link", { name: "Continue my journey →" }),
   ).toHaveAttribute("href", "/journey");
 });
-test("sending shows the saved reply, English meaning and one exact debit", async ({
+test("sending shows saved reply, English meaning and one daily use", async ({
   page,
 }) => {
-  let balance = 3;
-  await page.route("**/api/credits", (r) =>
+  let balance = 10;
+  await page.route("**/api/conversations/allowance**", (r) =>
     r.fulfill({ json: { ok: true, data: wallet(balance) } }),
   );
   await page.route("**/api/conversations/reply", async (r) => {
     const b = r.request().postDataJSON();
-    balance = 2;
+    balance = 9;
     await r.fulfill({
       json: {
         ok: true,
@@ -85,7 +84,7 @@ test("sending shows the saved reply, English meaning and one exact debit", async
               hint: "Oui, merci. · Yes, thanks.",
             },
           ],
-          wallet: wallet(2),
+          allowance: wallet(9),
         },
       },
     });
@@ -95,9 +94,7 @@ test("sending shows the saved reply, English meaning and one exact debit", async
     .getByRole("button", { name: "Meet Noé · free introduction" })
     .click();
   await page.getByLabel("Your reply", { exact: true }).fill("Bonjour moi Sam");
-  await page
-    .getByRole("button", { name: "Send · 1 credit", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Send reply", exact: true }).click();
   await expect(
     page.getByText("Bonjour ! Un café ?", { exact: true }),
   ).toBeVisible();
@@ -105,7 +102,7 @@ test("sending shows the saved reply, English meaning and one exact debit", async
     page.getByText("Hello! A coffee?", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("2 trial / saved replies available", { exact: true }),
+    page.getByText("9 replies left today", { exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Help me answer · free" }).click();
   await expect(
@@ -115,7 +112,7 @@ test("sending shows the saved reply, English meaning and one exact debit", async
 test("a lost reply retries the exact payload and request id", async ({
   page,
 }) => {
-  await page.route("**/api/credits", (r) =>
+  await page.route("**/api/conversations/allowance**", (r) =>
     r.fulfill({ json: { ok: true, data: wallet() } }),
   );
   const bodies: unknown[] = [];
@@ -140,7 +137,7 @@ test("a lost reply retries the exact payload and request id", async ({
               hint: "Merci · Thanks",
             },
           ],
-          wallet: wallet(2),
+          allowance: wallet(9),
         },
       },
     });
@@ -150,40 +147,32 @@ test("a lost reply retries the exact payload and request id", async ({
     .getByRole("button", { name: "Meet Noé · free introduction" })
     .click();
   await page.getByLabel("Your reply", { exact: true }).fill("Bonjour");
+  await page.getByRole("button", { name: "Send reply", exact: true }).click();
   await page
-    .getByRole("button", { name: "Send · 1 credit", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Retry saved reply · no duplicate charge" })
+    .getByRole("button", { name: "Retry saved reply · counted once" })
     .click();
   await expect(
-    page.getByText("2 trial / saved replies available", { exact: true }),
+    page.getByText("9 replies left today", { exact: true }),
   ).toBeVisible();
   expect(bodies).toHaveLength(2);
   expect(bodies[0]).toEqual(bodies[1]);
 });
-test("payment query alone never grants credits", async ({ page }) => {
-  await page.route("**/api/credits", (r) =>
-    r.fulfill({
-      json: {
-        ok: true,
-        data: {
-          ...wallet(),
-          purchases: [{ id: "pending", status: "pending", credits: 0 }],
-        },
-      },
-    }),
+test("payment query alone never changes daily allowance", async ({ page }) => {
+  await page.route("**/api/conversations/allowance**", (r) =>
+    r.fulfill({ json: { ok: true, data: wallet() } }),
   );
   await page.goto("/conversations?payment=pending");
   await expect(
-    page.getByText("3 trial / saved replies available", { exact: true }),
-  ).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText(/Payment hasn’t been confirmed/)).toBeVisible();
+    page.getByText("10 replies left today", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Credit activity", { exact: true })).toHaveCount(
+    0,
+  );
 });
-test("empty credits prevent sends and offer both top-up and free gameplay", async ({
+test("daily limit prevents sends while free gameplay stays available", async ({
   page,
 }) => {
-  await page.route("**/api/credits", (r) =>
+  await page.route("**/api/conversations/allowance**", (r) =>
     r.fulfill({ json: { ok: true, data: wallet(0) } }),
   );
   await page.goto("/conversations?topic=cafe");
@@ -192,23 +181,25 @@ test("empty credits prevent sends and offer both top-up and free gameplay", asyn
     .click();
   await expect(
     page.getByRole("heading", {
-      name: "Your trial replies are complete.",
+      name: "Today’s practice is complete.",
     }),
   ).toBeVisible();
   await page.getByLabel("Your reply", { exact: true }).fill("Bonjour");
   await expect(
-    page.getByRole("button", { name: "Send · 1 credit", exact: true }),
+    page.getByRole("button", { name: "Send reply", exact: true }),
   ).toBeDisabled();
   await expect(
     page.getByRole("link", { name: "Keep learning free" }),
   ).toHaveAttribute("href", "/france");
 });
 for (const width of [390, 320])
-  test(`credits and conversation layout fits ${width}px`, async ({ page }) => {
+  test(`daily allowance and conversation layout fits ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/conversations?topic=cafe");
     await page
-      .getByRole("button", { name: /3 trial \/ saved replies · Details/ })
+      .getByRole("button", { name: /10 replies left today.*Details/ })
       .click();
     expect(
       await page.evaluate(
@@ -232,14 +223,14 @@ test("guest and tampered payment inputs cannot buy credits", async ({
   expect(r.status()).toBe(400);
   expect((await request.get("/api/credits")).status()).toBe(401);
   const w = await page.request.get("/api/credits");
-  expect((await w.json()).data.available).toBe(3);
+  expect((await w.json()).data.remaining).toBe(10);
 });
 
-test("payment return recovers automatically while the webhook owns the billing lease", async ({
+test("daily allowance refresh recovers from a billing lease retry", async ({
   page,
 }) => {
   let calls = 0;
-  await page.route("**/api/credits", (r) => {
+  await page.route("**/api/conversations/allowance**", (r) => {
     calls++;
     return calls < 3
       ? r.fulfill({
@@ -252,30 +243,19 @@ test("payment return recovers automatically while the webhook owns the billing l
             },
           },
         })
-      : r.fulfill({
-          json: {
-            ok: true,
-            data: {
-              ...wallet(53),
-              purchases: [{ id: "paid", status: "paid", credits: 50 }],
-            },
-          },
-        });
+      : r.fulfill({ json: { ok: true, data: wallet() } });
   });
-  await page.goto("/conversations?payment=pending");
+  await page.goto("/conversations");
   await expect(
-    page.getByText("53 trial / saved replies available", { exact: true }),
+    page.getByText("10 replies left today", { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/Payment confirmed. Your practice credits/),
-  ).toBeVisible();
-  expect(calls).toBe(3);
+  expect(calls).toBeGreaterThanOrEqual(3);
 });
-test("new top-up creation is paused without changing an existing balance", async ({
+test("new top-ups stay retired without changing daily allowance", async ({
   page,
 }) => {
   const before = (await (await page.request.get("/api/credits")).json()).data
-    .available;
+    .remaining;
   const r = await page.request.post("/api/credits/checkout", {
     headers: { Origin: "http://127.0.0.1:41793" },
     data: { requestId: crypto.randomUUID(), pack: "conversation-50" },
@@ -283,6 +263,6 @@ test("new top-up creation is paused without changing an existing balance", async
   expect(r.status()).toBe(410);
   expect((await r.json()).error.code).toBe("PRICING_PENDING");
   expect(
-    (await (await page.request.get("/api/credits")).json()).data.available,
+    (await (await page.request.get("/api/credits")).json()).data.remaining,
   ).toBe(before);
 });

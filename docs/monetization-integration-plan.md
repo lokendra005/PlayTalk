@@ -1,3 +1,5 @@
+> Historical first-pilot record, superseded by [Stripe-first hackathon fixes](hackathon-fixes.md). Current access is permanent, rewards are Stripe promotions and AI uses daily fair-use limits.
+
 # Mission integration plan — 13 December 2026
 
 The owner has requested a functional hackathon flow within 30 minutes. The deliverable for this timebox is guest entry, an existing France curriculum wrapped as a one-time Mission, hosted sandbox Checkout, authoritative enrollment, existing lesson checkpoints, a completion reward wallet and a receipt. The full four-phase specification remains the follow-up scope; sponsors, gifts, organizations, cash guarantees and production activation are not part of this demo.

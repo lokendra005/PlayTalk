@@ -141,8 +141,8 @@ try {
       client_reference_id: lost.user,
       metadata: { userId: lost.user },
       subscription_data: { metadata: { userId: lost.user } },
-      allowed_payment_method_types: ["card"],
-      adaptive_pricing: { enabled: false },
+
+
       line_items: [
         { price: process.env.STRIPE_BASE_PRICE_ID, quantity: 1 },
         { price: process.env.STRIPE_METER_PRICE_ID },

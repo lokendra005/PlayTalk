@@ -21,7 +21,7 @@ export function db() {
     const version = instance.prepare("PRAGMA user_version").get() as {
       user_version: number;
     };
-    if (version.user_version > 7) {
+    if (version.user_version > 8) {
       throw new Error(
         "Database schema is newer than this app; use a compatible build.",
       );
@@ -62,6 +62,11 @@ export function db() {
  CREATE TABLE IF NOT EXISTS mission_wallet_entries(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,remaining INTEGER NOT NULL DEFAULT 0,currency TEXT NOT NULL,reason TEXT NOT NULL,ref TEXT NOT NULL UNIQUE,expires INTEGER,created INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS mission_wallet_allocations(order_id TEXT NOT NULL REFERENCES mission_orders(id),entry_id TEXT NOT NULL REFERENCES mission_wallet_entries(id),amount INTEGER NOT NULL,PRIMARY KEY(order_id,entry_id));
  CREATE TABLE IF NOT EXISTS mission_confirmations(order_id TEXT PRIMARY KEY REFERENCES mission_orders(id),receipt TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'local_preview');
+ CREATE TABLE IF NOT EXISTS mission_gift_viewers(user_id TEXT NOT NULL REFERENCES users(id),order_id TEXT NOT NULL REFERENCES mission_orders(id),PRIMARY KEY(user_id,order_id));
+ CREATE TABLE IF NOT EXISTS mission_access(user_id TEXT NOT NULL REFERENCES users(id),order_id TEXT NOT NULL REFERENCES mission_orders(id),PRIMARY KEY(user_id,order_id));
+ CREATE TABLE IF NOT EXISTS mission_customers(user_id TEXT NOT NULL REFERENCES users(id),customer TEXT NOT NULL,email TEXT,PRIMARY KEY(user_id,customer));
+ CREATE TABLE IF NOT EXISTS mission_rewards(id TEXT PRIMARY KEY,enrollment_id TEXT NOT NULL UNIQUE REFERENCES enrollments(id),user_id TEXT NOT NULL REFERENCES users(id),customer TEXT,code TEXT NOT NULL UNIQUE,promotion_id TEXT UNIQUE,status TEXT NOT NULL DEFAULT 'pending',expires INTEGER NOT NULL,used_order TEXT,created INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS mission_gifts(order_id TEXT PRIMARY KEY REFERENCES mission_orders(id),code TEXT NOT NULL UNIQUE,redeemed_by TEXT REFERENCES users(id),redeemed_at INTEGER,waiver_at INTEGER,waiver_text TEXT);
  CREATE TABLE IF NOT EXISTS goal_profiles(user_id TEXT PRIMARY KEY REFERENCES users(id),goal TEXT NOT NULL,locale TEXT NOT NULL,level TEXT NOT NULL,updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS goal_progress(user_id TEXT NOT NULL REFERENCES users(id),mission TEXT NOT NULL,outcome TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,support INTEGER NOT NULL DEFAULT 0,completed INTEGER,PRIMARY KEY(user_id,mission));
  `);
@@ -77,7 +82,47 @@ export function db() {
       instance.exec(
         "ALTER TABLE credit_purchases ADD COLUMN pack TEXT NOT NULL DEFAULT 'conversation-50';",
       );
-    instance.exec("PRAGMA user_version=7; COMMIT;");
+    for (const column of ["order_id", "session_id"]) {
+      if (
+        !instance
+          .prepare("PRAGMA table_info(inbox_jobs)")
+          .all()
+          .some((c) => c.name === column)
+      )
+        instance.exec(`ALTER TABLE inbox_jobs ADD COLUMN ${column} TEXT`);
+    }
+    for (const [column, definition] of Object.entries({
+      customer: "TEXT",
+      kind: "TEXT NOT NULL DEFAULT 'self'",
+      recipient_email: "TEXT",
+      message: "TEXT",
+      reference: "TEXT",
+      receipt_json: "TEXT",
+      promotion_id: "TEXT",
+      refund_status: "TEXT",
+      refund_id: "TEXT",
+      pricing_version: "INTEGER NOT NULL DEFAULT 1",
+    })) {
+      if (
+        !instance
+          .prepare("PRAGMA table_info(mission_orders)")
+          .all()
+          .some((c) => c.name === column)
+      )
+        instance.exec(
+          `ALTER TABLE mission_orders ADD COLUMN ${column} ${definition}`,
+        );
+    }
+    instance.exec(`INSERT OR IGNORE INTO mission_access(user_id,order_id) SELECT user_id,order_id FROM enrollments;
+    UPDATE mission_orders SET customer=(SELECT customer FROM users WHERE users.id=mission_orders.user_id) WHERE customer IS NULL;
+    UPDATE mission_orders SET reference=substr(session_id,-8) WHERE reference IS NULL AND session_id IS NOT NULL;
+    INSERT OR IGNORE INTO mission_customers(user_id,customer,email) SELECT user_id,customer,email FROM mission_orders WHERE customer IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS mission_reference ON mission_orders(reference);`);
+    if (version.user_version < 8)
+      instance.exec(
+        "UPDATE enrollments SET status='active' WHERE status='expired' AND order_id IN (SELECT id FROM mission_orders WHERE status='paid')",
+      );
+    instance.exec("PRAGMA user_version=8; COMMIT;");
   } catch (error) {
     instance.exec("ROLLBACK;");
     instance.close();

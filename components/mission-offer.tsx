@@ -5,12 +5,165 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { call } from "@/lib/client-api";
 import { useGoal } from "./goal-gate";
-import type { missionState, missionReceipts } from "@/lib/server/missions";
-type State = ReturnType<typeof missionState>;
-const euros = (n: number) =>
-  new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(
-    n / 100,
+import { MONETIZATION } from "@/config/monetization";
+
+type Reward = {
+  id: string;
+  code: string | null;
+  percent: number;
+  expires: number;
+  used: boolean;
+};
+type Order = {
+  id: string;
+  slug: string;
+  status: string;
+  kind: "self" | "gift";
+  waiver_at: number | null;
+  paid_at: number | null;
+  canWithdraw: boolean;
+  receipt: {
+    mission: string;
+    waiver: string | null;
+    waiverAt: number | null;
+    guarantee: string;
+    reward: string;
+  } | null;
+  stripe: {
+    amount: number;
+    currency: string;
+    method: string;
+    tax: number;
+    taxCurrency?: string;
+    promotion: string | null;
+    receiptUrl: string | null;
+    reference: string;
+    refundStatus: string | null;
+  } | null;
+  gift: { code: string; link: string; redeemed: boolean } | null;
+};
+type State = {
+  mission: {
+    slug: string;
+    title: string;
+    goal: "travel" | "exam";
+    amount: number;
+    currency: string;
+  };
+  checkpoints: string[];
+  completedCheckpoints?: number;
+  enrollment: {
+    id: string;
+    status: string;
+    starts: number;
+    completed: number | null;
+  } | null;
+  orders: Order[];
+  rewards: Reward[];
+  access: boolean;
+  enabled: boolean;
+  demo: boolean;
+  waiver: { text: string; version: string };
+};
+type Receipts = { orders: Order[]; rewards: Reward[] };
+const money = (n: number, currency = "eur") =>
+  new Intl.NumberFormat("en", { style: "currency", currency }).format(n / 100);
+function Header() {
+  return (
+    <header className="goal-header">
+      <Link className="goal-brand" href="/">
+        playtalk.
+      </Link>
+      <nav aria-label="Mission navigation">
+        <Link href="/journey">My journey</Link>
+        <Link href="/account/withdraw">Rewards & receipts</Link>
+      </nav>
+    </header>
   );
+}
+function Rewards({ rewards }: { rewards: Reward[] }) {
+  return (
+    <section className="goal-exam-note">
+      <h2>Your finisher rewards</h2>
+      <p>Finish a Mission → 25% off your next one, issued by Stripe.</p>
+      {rewards.length === 0 && (
+        <p>Your reward appears here when you finish your first Mission.</p>
+      )}
+      {rewards.map((r) => (
+        <div key={r.id}>
+          <strong>{r.code || "Preparing your Stripe reward…"}</strong>
+          <p>
+            {r.used
+              ? "Used"
+              : `${r.percent}% off your next eligible Mission · expires ${new Date(r.expires * 1000).toLocaleDateString()}`}
+          </p>
+          {!r.used && r.code && (
+            <p>Applied automatically at your next eligible checkout.</p>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+function StripePanel({ order }: { order: Order }) {
+  const p = order.stripe;
+  if (!p) return null;
+  return (
+    <section className="goal-exam-note" aria-label="Powered by Stripe">
+      <h3>Powered by Stripe</h3>
+      <dl>
+        <dt>Payment</dt>
+        <dd>
+          {money(p.amount, p.currency)} · {p.currency.toUpperCase()}
+        </dd>
+        <dt>Payment method</dt>
+        <dd>{p.method || "Awaiting confirmation"}</dd>
+        <dt>Tax included</dt>
+        <dd>{money(p.tax, p.taxCurrency || p.currency)}</dd>
+        <dt>Promotion</dt>
+        <dd>{p.promotion || "None"}</dd>
+        <dt>Order reference</dt>
+        <dd>
+          <strong>{p.reference}</strong>
+        </dd>
+        {p.refundStatus && (
+          <>
+            <dt>Refund</dt>
+            <dd>{p.refundStatus}</dd>
+          </>
+        )}
+      </dl>
+      {p.receiptUrl && (
+        <a href={p.receiptUrl} target="_blank" rel="noreferrer">
+          View Stripe receipt ↗
+        </a>
+      )}
+    </section>
+  );
+}
+function GiftCode({ order }: { order: Order }) {
+  if (!order.gift) return null;
+  return (
+    <section className="goal-exam-note">
+      <h3>Your gift is ready</h3>
+      <p>Share this single-use code with your recipient.</p>
+      <strong>{order.gift.code}</strong>
+      <p>
+        <a href={order.gift.link} style={{ overflowWrap: "anywhere" }}>
+          {order.gift.link}
+        </a>
+      </p>
+      <p>
+        {order.gift.redeemed
+          ? "This gift has been redeemed."
+          : "The recipient chooses when to start and accepts the access terms when redeeming."}
+      </p>
+      <p className="goal-note">
+        Email delivery is off in this sandbox. Share the link yourself.
+      </p>
+    </section>
+  );
+}
 export default function MissionOffer({
   slug,
   welcome = false,
@@ -20,7 +173,9 @@ export default function MissionOffer({
 }) {
   const [data, setData] = useState<State | null>(null),
     [waiver, setWaiver] = useState(false),
-    [wallet, setWallet] = useState(false),
+    [gifting, setGifting] = useState(false),
+    [email, setEmail] = useState(""),
+    [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const goal = useGoal(),
@@ -34,24 +189,47 @@ export default function MissionOffer({
     }
   }
   useEffect(() => {
-    void call<State>(`missions/${slug}`)
-      .then(setData)
-      .catch((e) => setError(e.message));
-  }, [slug]);
+    let alive = true,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    let checks = 0;
+    async function load() {
+      try {
+        const next = await call<State>(`missions/${slug}`);
+        if (!alive) return;
+        setData(next);
+        if (
+          welcome &&
+          checks++ < 5 &&
+          (!next.orders.length ||
+            next.orders.some((o) => o.status === "pending"))
+        )
+          timer = setTimeout(() => void load(), 2000);
+      } catch (e) {
+        if (alive) setError((e as Error).message);
+      }
+    }
+    void load();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [slug, welcome]);
   async function buy() {
     setBusy(true);
     setError("");
     try {
-      const x = await call<{ url?: string; completed?: boolean }>(
+      const result = await call<{ url?: string; completed?: boolean }>(
         "checkout/mission",
         {
           missionSlug: slug,
-          useWalletCredit: wallet,
-          waiverAccepted: waiver,
+          waiverAccepted: gifting ? false : waiver,
           waiverTextVersion: data!.waiver.version,
+          ...(gifting
+            ? { recipientEmail: email.trim(), message: message.trim() }
+            : {}),
         },
       );
-      if (x.url) window.location.assign(x.url);
+      if (result.url) window.location.assign(result.url);
       else await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -77,22 +255,18 @@ export default function MissionOffer({
   }
   const e = data?.enrollment,
     m = data?.mission,
-    pending = data?.orders.find((o) => o.status === "pending");
+    paid = data?.orders.find((o) => o.status === "paid"),
+    pending = data?.orders.find((o) => o.status === "pending"),
+    last = data?.orders[0];
   const done =
-    data?.checkpoints.filter((id) =>
+    data?.completedCheckpoints ??
+    (data?.checkpoints.filter((id) =>
       goal?.data.progress.some((p) => p.mission === id && p.completed),
-    ).length || 0;
+    ).length ||
+      0);
   return (
     <div className="goal-app">
-      <header className="goal-header">
-        <Link className="goal-brand" href="/">
-          playtalk.
-        </Link>
-        <nav>
-          <Link href="/journey">My journey</Link>
-          <Link href="/account/withdraw">Wallet & receipts</Link>
-        </nav>
-      </header>
+      <Header />
       <main className="goal-main">
         <section className="goal-overview">
           <div>
@@ -108,11 +282,11 @@ export default function MissionOffer({
             src={
               slug === "france-arrival-sprint"
                 ? "/art/story/airport.webp"
-                : "/art/story/cafe.webp"
+                : "/art/story/reading.webp"
             }
             alt="Your French journey"
-            width="260"
-            height="175"
+            width={260}
+            height={175}
             style={{ objectFit: "cover", borderRadius: 18 }}
           />
         </section>
@@ -121,253 +295,419 @@ export default function MissionOffer({
             {error}
           </p>
         )}
-        {m && data && (
-          <section className="goal-exam-note">
-            <span className="eyebrow">
-              ONE MISSION · {m.days} DAYS · NO AUTOMATIC RENEWAL
-            </span>
-            <h2>
-              {e?.status === "completed"
-                ? "Mission complete ✦"
-                : e && data.access
-                  ? "Your Mission is ready"
-                  : welcome
-                    ? "Confirming your payment"
-                    : `${euros(m.amount)} one-time`}
-            </h2>
-            <p>
-              {data.checkpoints.length} guided checkpoints · English hints ·
-              beginner-friendly speaking · AI role-play included during your
-              Mission.
-            </p>
-            <p>
-              {m.reward
-                ? `Finish every checkpoint before your deadline and earn ${euros(m.reward)} towards another PlayTalk Mission.`
-                : "Build confidence for your next learning step."}{" "}
-              No official certificate or exam outcome guarantee.
-            </p>
-            {data.demo && (
-              <p className="goal-note">
-                Sandbox demo · test payments only. Tax and email delivery are
-                not enabled.
+        {data && m && (
+          <>
+            <section className="goal-exam-note">
+              <span className="eyebrow">
+                ONE MISSION · YOURS FOREVER · NO SUBSCRIPTION
+              </span>
+              <h2>
+                {e?.status === "completed"
+                  ? "Mission complete ✦"
+                  : paid
+                    ? "Paid with Stripe"
+                    : welcome
+                      ? "Checking your payment"
+                      : `${money(m.amount, m.currency)} one-time`}
+              </h2>
+              <p>
+                {data.checkpoints.length} guided checkpoints · English hints ·
+                beginner-friendly speaking.
               </p>
-            )}
-            {e && (
-              <>
-                <progress
-                  value={done}
-                  max={data.checkpoints.length}
-                  aria-label="Mission progress"
-                />
-                <p>
-                  {done}/{data.checkpoints.length} checkpoints · {e.status}.
-                  Starts {new Date(e.starts * 1000).toLocaleDateString()} ·
-                  deadline {new Date(e.deadline * 1000).toLocaleDateString()}.
-                </p>
-                {data.access ? (
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void enter()}
-                  >
-                    Continue my Mission →
-                  </button>
-                ) : (
-                  <p>
-                    Access starts after the 14-day waiting period. Your
-                    confirmation is saved in receipts.
-                  </p>
-                )}
-              </>
-            )}
-            {!e && (
-              <>
-                <p>
-                  Try the first scout lesson free. Your progress counts when you
-                  unlock this Mission.
-                </p>
-                <Link href="/journey">Try the free scout →</Link>
-                {m.reward > 0 && (
-                  <p className="goal-note">
-                    Completion credit is internal to PlayTalk, non-transferable
-                    and non-cashable. It expires after 12 months. Missing the
-                    deadline never causes another charge.
-                  </p>
-                )}
-                <p>
-                  Your Mission wallet: <strong>{data.wallet.display}</strong>
-                </p>
-                {data.wallet.available > 0 && (
-                  <label className="goal-radio">
-                    <input
-                      type="checkbox"
-                      checked={wallet}
-                      onChange={(ev) => setWallet(ev.target.checked)}
-                    />
-                    Use {euros(Math.min(m.amount, data.wallet.available))}{" "}
-                    earned credit
-                  </label>
-                )}
-                <label className="goal-radio">
-                  <input
-                    type="checkbox"
-                    checked={waiver}
-                    onChange={(ev) => setWaiver(ev.target.checked)}
-                  />
-                  <span>{data.waiver.text}</span>
-                </label>
+              <p>
+                AI practice included. Daily fair-use limit. Finish a Mission →
+                25% off your next one, issued by Stripe.
+              </p>
+              <p className="goal-note">
+                No official certificate or exam outcome guarantee.
+              </p>
+              {data.demo && (
                 <p className="goal-note">
-                  Leave unchecked to start after 14 days, with withdrawal
-                  available during that period. Your learning is saved in this
-                  browser; keep its cookies.
+                  Stripe sandbox · use test payment details. No real money is
+                  charged.
                 </p>
-                <button
-                  disabled={busy || !data.enabled}
-                  className="primary"
-                  onClick={() => void buy()}
+              )}
+              {last && ["cancelled", "expired"].includes(last.status) && (
+                <p role="status">
+                  Checkout cancelled. No Mission was purchased from that
+                  checkout.
+                </p>
+              )}
+              {pending && (
+                <p role="status">
+                  Your payment is awaiting Stripe confirmation. Access unlocks
+                  after payment succeeds.
+                </p>
+              )}
+              {e && (
+                <>
+                  <progress
+                    value={done}
+                    max={data.checkpoints.length}
+                    aria-label="Mission progress"
+                  />
+                  <p>
+                    {done}/{data.checkpoints.length} checkpoints · {e.status}.
+                    Yours forever after access starts.
+                  </p>
+                  {data.access ? (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => void enter()}
+                    >
+                      Continue my Mission →
+                    </button>
+                  ) : e.status === "withdrawn" ? (
+                    <p>
+                      Access was revoked after a refund or withdrawal. See your
+                      payment status below.
+                    </p>
+                  ) : (
+                    <p>
+                      Access starts{" "}
+                      {new Date(e.starts * 1000).toLocaleDateString()} after the
+                      14-day waiting period. Your confirmation is saved in
+                      receipts.
+                    </p>
+                  )}
+                </>
+              )}
+              {((!e && !data.access) ||
+                e?.status === "withdrawn" ||
+                gifting) && (
+                <form
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    void buy();
+                  }}
                 >
-                  {busy
-                    ? "Opening secure checkout…"
-                    : pending
-                      ? "Resume secure checkout"
-                      : `Continue to Stripe · ${euros(m.amount - (wallet ? Math.min(m.amount, data.wallet.available) : 0))}`}
-                </button>
-                {pending && (
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setBusy(true);
-                      void call("checkout/mission/cancel", {
-                        orderId: pending.id,
-                      })
-                        .then(refresh)
-                        .catch((e) => setError(e.message))
-                        .finally(() => setBusy(false));
-                    }}
-                  >
-                    Cancel open checkout
+                  {!gifting && (
+                    <>
+                      <p>
+                        Try the first scout lesson free. Your progress counts
+                        when you unlock this Mission.
+                      </p>
+                      <Link href="/journey">Try the free scout →</Link>
+                      <label className="goal-radio">
+                        <input
+                          type="checkbox"
+                          checked={waiver}
+                          onChange={(ev) => setWaiver(ev.target.checked)}
+                        />
+                        <span>{data.waiver.text}</span>
+                      </label>
+                      <p className="goal-note">
+                        Leave unchecked to start after 14 days, with withdrawal
+                        available during that period.
+                      </p>
+                    </>
+                  )}
+                  {gifting && (
+                    <fieldset>
+                      <legend>Gift this Mission</legend>
+                      <label>
+                        Recipient email
+                        <input
+                          type="email"
+                          autoComplete="off"
+                          required
+                          maxLength={254}
+                          value={email}
+                          onChange={(ev) => setEmail(ev.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Message (optional)
+                        <textarea
+                          maxLength={500}
+                          value={message}
+                          onChange={(ev) => setMessage(ev.target.value)}
+                        />
+                      </label>
+                      <p>
+                        The recipient gets permanent Mission access after
+                        redeeming the code and choosing their access terms.
+                        Email delivery is off; you’ll receive a link to share.
+                      </p>
+                    </fieldset>
+                  )}
+                  <button className="primary" disabled={busy || !data.enabled}>
+                    {busy
+                      ? "Opening secure checkout…"
+                      : pending
+                        ? "Resume secure checkout"
+                        : gifting
+                          ? "Gift through Stripe"
+                          : "Continue to Stripe"}
                   </button>
-                )}
+                </form>
+              )}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setGifting(!gifting);
+                  setError("");
+                }}
+              >
+                {gifting ? "Buy for myself instead" : "Gift this Mission"}
+              </button>
+              {pending && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void call("checkout/mission/cancel", {
+                      orderId: pending.id,
+                    })
+                      .then(refresh)
+                      .catch((e) => setError(e.message))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Cancel open checkout
+                </button>
+              )}
+              <p>
+                <Link href="/account/withdraw">
+                  Rewards, receipts & restore a purchase →
+                </Link>
+              </p>
+              <button disabled={busy} onClick={() => void refresh()}>
+                Refresh payment status
+              </button>
+            </section>
+            {paid && (
+              <>
+                <StripePanel order={paid} />
+                <GiftCode order={paid} />
               </>
             )}
-            <p>
-              <Link href="/account/withdraw">
-                Payment status, receipts & withdrawal →
-              </Link>
-            </p>
-            <button disabled={busy} onClick={() => void refresh()}>
-              Refresh payment status
-            </button>
-          </section>
+            {e?.status === "completed" && <Rewards rewards={data.rewards} />}
+          </>
         )}
       </main>
     </div>
   );
 }
-export function MissionWallet() {
-  const [orders, setOrders] = useState<ReturnType<typeof missionReceipts>>([]),
-    [wallet, setWallet] = useState<{
-      display: string;
-      entries: {
-        id: string;
-        amount: number;
-        reason: string;
-        expires: number | null;
-      }[];
-    } | null>(null),
+export function RewardsReceipts() {
+  const [data, setData] = useState<Receipts | null>(null),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [email, setEmail] = useState(""),
+    [reference, setReference] = useState("");
+  const router = useRouter();
   async function refresh() {
     try {
-      setOrders(await call("account/withdraw"));
-      setWallet(await call("wallet"));
+      setData(await call<Receipts>("account/withdraw"));
     } catch (e) {
       setError((e as Error).message);
     }
   }
   useEffect(() => {
-    void call<ReturnType<typeof missionReceipts>>("account/withdraw")
-      .then(setOrders)
-      .catch((e) => setError(e.message));
-    void call<{
-      display: string;
-      entries: {
-        id: string;
-        amount: number;
-        reason: string;
-        expires: number | null;
-      }[];
-    }>("wallet")
-      .then(setWallet)
+    void call<Receipts>("account/withdraw")
+      .then(setData)
       .catch((e) => setError(e.message));
   }, []);
+  async function restore() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await call<{ restored: true; missionSlug: string }>(
+        "purchases/restore",
+        { email: email.trim(), reference: reference.trim() },
+      );
+      router.push(`/missions/${result.missionSlug}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="goal-app">
-      <header className="goal-header">
-        <Link href="/journey">← My journey</Link>
-      </header>
+      <Header />
       <main className="goal-main">
-        <h1>Your Mission wallet</h1>
+        <h1>Rewards & receipts</h1>
         <p>
-          {wallet?.display || "Loading…"} earned credit · non-cashable ·
-          non-transferable · use only for PlayTalk Missions.
+          Pay once, keep your Mission forever. AI practice included with a daily
+          fair-use limit.
         </p>
-        {error && <p role="alert">{error}</p>}
-        {wallet?.entries.map((e) => (
-          <p key={e.id}>
-            {e.reason.replaceAll("_", " ")} · {euros(e.amount)}
-            {e.expires
-              ? ` · expires ${new Date(e.expires * 1000).toLocaleDateString()}`
-              : ""}
+        {error && (
+          <p role="alert" className="goal-alert">
+            {error}
           </p>
-        ))}
-        <h2>Receipts & withdrawal</h2>
-        <p>
-          Guest purchases stay with this browser. Keep its cookies. Confirmation
-          email delivery is not configured in this sandbox.
+        )}
+        {data && <Rewards rewards={data.rewards} />}
+        <section className="goal-exam-note">
+          <h2>Restore a purchase</h2>
+          <p>
+            Use the checkout email and the last eight characters of your Stripe
+            order reference to restore your Mission in this browser.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void restore();
+            }}
+          >
+            <label>
+              Checkout email
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                maxLength={254}
+              />
+            </label>
+            <label>
+              Order reference
+              <input
+                required
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                maxLength={8}
+                minLength={8}
+                autoCapitalize="none"
+                autoComplete="off"
+              />
+            </label>
+            <button className="primary" disabled={busy}>
+              {busy ? "Verifying with Stripe…" : "Restore my purchase"}
+            </button>
+          </form>
+        </section>
+        <h2>Your purchases</h2>
+        {!data ? (
+          <p role="status">Checking your receipts…</p>
+        ) : !data.orders.length ? (
+          <p>No Mission purchases yet.</p>
+        ) : (
+          data.orders.map((o) => (
+            <section className="goal-exam-note" key={o.id}>
+              <h3>{o.receipt?.mission || o.slug}</h3>
+              <p>Status: {o.status}</p>
+              {o.receipt && (
+                <>
+                  <p>{o.receipt.reward}</p>
+                  <p>{o.receipt.guarantee}</p>
+                  <p>
+                    {o.receipt.waiver
+                      ? `${o.receipt.waiver} Accepted ${new Date((o.receipt.waiverAt || 0) * 1000).toLocaleString()}`
+                      : "Immediate access waiver not given."}
+                  </p>
+                </>
+              )}
+              <StripePanel order={o} />
+              <GiftCode order={o} />
+              {o.canWithdraw && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setError("");
+                    void call("account/withdraw", { orderId: o.id })
+                      .then(refresh)
+                      .catch((e) => setError(e.message))
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  Withdraw & refund this payment
+                </button>
+              )}
+            </section>
+          ))
+        )}
+        <p className="goal-note">
+          Confirmation email delivery is off in this sandbox. Save your Stripe
+          receipt and order reference.
         </p>
-        {orders.length === 0 && <p>No Mission purchases yet.</p>}
-        {orders.map((o) => (
-          <section className="goal-exam-note" key={o.id}>
-            <h3>{o.receipt?.mission || "Payment in progress"}</h3>
-            <p>Status: {o.status}</p>
-            {o.receipt && (
-              <>
-                <p>
-                  {o.receipt.amount} · wallet applied {o.receipt.wallet} ·
-                  Stripe payment {o.receipt.paid}
-                </p>
-                <p>{o.receipt.reward}</p>
-                <p>{o.receipt.guarantee}</p>
-                <p>
-                  {o.receipt.waiver
-                    ? `${o.receipt.waiver} Accepted ${new Date(o.receipt.waiverAt * 1000).toLocaleString()}`
-                    : "Immediate access waiver not given."}
-                </p>
-              </>
-            )}
-            {o.canWithdraw && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  void call("account/withdraw", { orderId: o.id })
-                    .then(refresh)
-                    .catch((e) => setError(e.message))
-                    .finally(() => setBusy(false));
-                }}
-              >
-                Withdraw & refund this payment
-              </button>
-            )}
-          </section>
-        ))}
         <Link href="/missions/france-arrival-sprint">
           France Arrival Sprint →
         </Link>
         <p>
           <Link href="/missions/delf-a1-starter">DELF A1 Starter Sprint →</Link>
         </p>
+      </main>
+    </div>
+  );
+}
+export function RedeemMission({ initialCode = "" }: { initialCode?: string }) {
+  const [code, setCode] = useState(initialCode),
+    [waiver, setWaiver] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const router = useRouter();
+  async function redeem() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await call<{ redeemed: true; missionSlug: string }>(
+        "gifts/redeem",
+        {
+          code: code.trim(),
+          waiverAccepted: waiver,
+          waiverTextVersion: MONETIZATION.waiverTextVersion,
+        },
+      );
+      router.push(`/missions/${result.missionSlug}`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="goal-app">
+      <Header />
+      <main className="goal-main">
+        <section className="goal-exam-note">
+          <h1>A Mission, just for you.</h1>
+          <p>
+            Redeem your single-use gift code to unlock this Mission permanently
+            in your browser.
+          </p>
+          {error && (
+            <p role="alert" className="goal-alert">
+              {error}
+            </p>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void redeem();
+            }}
+          >
+            <label>
+              Gift code
+              <input
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                maxLength={80}
+                autoComplete="off"
+                autoCapitalize="characters"
+              />
+            </label>
+            <label className="goal-radio">
+              <input
+                type="checkbox"
+                checked={waiver}
+                onChange={(e) => setWaiver(e.target.checked)}
+              />
+              <span>{MONETIZATION.waiverText}</span>
+            </label>
+            <p>
+              Leave unchecked to start after 14 days. The buyer’s eligible
+              withdrawal remains available during that period.
+            </p>
+            <button className="primary" disabled={busy}>
+              {busy ? "Redeeming your Mission…" : "Redeem my Mission"}
+            </button>
+          </form>
+        </section>
       </main>
     </div>
   );

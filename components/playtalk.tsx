@@ -1446,9 +1446,9 @@ export default function PlayTalk() {
                 </span>
                 <h1>Pay for the practice you need.</h1>
                 <p>
-                  Choose a one-time goal pack, then top up only when you want
-                  more AI practice. Your city journey and story chapters stay
-                  free.
+                  Buy a Mission once and keep it forever. AI practice is
+                  included with a daily fair-use limit. Your city journey and
+                  story chapters stay free.
                 </p>
                 <GoalPricing />
                 {billing?.subscription && (
@@ -1481,6 +1481,9 @@ export default function PlayTalk() {
               <section className="narrow">
                 <span className="eyebrow">MAKE YOURSELF COMFORTABLE</span>
                 <h1>Your settings.</h1>
+                <p>
+                  <Link href="/account/withdraw">Rewards & receipts →</Link>
+                </p>
                 <label>
                   Name
                   <input
@@ -1526,18 +1529,24 @@ export default function PlayTalk() {
                   microphone audio or your submitted answer text. Your browser’s
                   optional speech service may process audio remotely.
                 </p>
-                <p>{accountContext?.guest ? "Saved in this browser · keep your cookies" : accountContext?.account.email}</p>
+                <p>
+                  {accountContext?.guest
+                    ? "Saved in this browser · keep your cookies"
+                    : accountContext?.account.email}
+                </p>
                 <p>Your progress and purchases are saved to your account.</p>
-                {!accountContext?.guest && (<button
-                  disabled={busy}
-                  onClick={() =>
-                    attempt(async () => {
-                      await accountContext?.signOut();
-                    })
-                  }
-                >
-                  Sign out
-                </button>)}
+                {!accountContext?.guest && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      attempt(async () => {
+                        await accountContext?.signOut();
+                      })
+                    }
+                  >
+                    Sign out
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     attempt(async () => {

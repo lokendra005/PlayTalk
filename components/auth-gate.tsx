@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import GoalGate from "./goal-gate";
+import { usePathname } from "next/navigation";
 import { call } from "@/lib/client-api";
 import type { Account } from "@/lib/server/auth";
 const AccountContext = createContext<{
@@ -16,6 +17,7 @@ const AccountContext = createContext<{
 } | null>(null);
 export const useAccount = () => useContext(AccountContext);
 export default function AuthGate({ children }: { children: ReactNode }) {
+  const path = usePathname();
   const [account, setAccount] = useState<Account | null>(null),
     [guest, setGuest] = useState(true),
     [error, setError] = useState("");
@@ -65,7 +67,13 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     );
   return (
     <AccountContext.Provider value={{ account, guest, signOut }}>
-      <GoalGate name={account.name}>{children}</GoalGate>
+      {path.startsWith("/missions/") ||
+      path === "/redeem" ||
+      path === "/account/withdraw" ? (
+        children
+      ) : (
+        <GoalGate name={account.name}>{children}</GoalGate>
+      )}
     </AccountContext.Provider>
   );
 }

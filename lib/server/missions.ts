@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { all, get, run, now } from "./db";
 import { appUrl, lock, stripe } from "./billing";
@@ -20,7 +20,7 @@ type Offer = {
   checkpoints: string;
   active: number;
 };
-type Order = {
+export type Order = {
   id: string;
   user_id: string;
   slug: string;
@@ -38,6 +38,16 @@ type Order = {
   paid_at: number | null;
   email: string | null;
   created: number;
+  customer: string | null;
+  kind: "self" | "gift";
+  recipient_email: string | null;
+  message: string | null;
+  reference: string | null;
+  receipt_json: string | null;
+  promotion_id: string | null;
+  refund_status: string | null;
+  refund_id: string | null;
+  pricing_version: number;
 };
 type Enrollment = {
   id: string;
@@ -50,16 +60,44 @@ type Enrollment = {
   completed: number | null;
   reward_issued: number;
 };
+type Reward = {
+  id: string;
+  enrollment_id: string;
+  user_id: string;
+  customer: string | null;
+  code: string;
+  promotion_id: string | null;
+  status: string;
+  expires: number;
+  used_order: string | null;
+  created: number;
+};
+export type StripePanel = {
+  amount: number;
+  currency: string;
+  method: string;
+  tax: number;
+  taxCurrency?: string;
+  promotion: string | null;
+  receiptUrl: string | null;
+  reference: string;
+  refundStatus: string | null;
+};
+const code = (prefix: string) =>
+  `${prefix}-${randomBytes(12).toString("hex").toUpperCase()}`;
+export const money = (amount: number, currency = "eur") =>
+  new Intl.NumberFormat("en", { style: "currency", currency }).format(
+    amount / 100,
+  );
 export function missionCatalog() {
-  for (const [slug, title, goal, pack, reward] of [
+  for (const [slug, title, goal, pack] of [
     [
       "france-arrival-sprint",
       "France Arrival Sprint",
       "travel",
       "france-travel-v1",
-      500,
     ],
-    ["delf-a1-starter", "DELF A1 Starter Sprint", "exam", "delf-a1-v1", 0],
+    ["delf-a1-starter", "DELF A1 Starter Sprint", "exam", "delf-a1-v1"],
   ] as const)
     run(
       "INSERT OR IGNORE INTO mission_offers VALUES(?,?,?,?,?,?,?,?,1)",
@@ -69,7 +107,7 @@ export function missionCatalog() {
       1900,
       "eur",
       21,
-      reward,
+      0,
       JSON.stringify(missions.filter((m) => m.pack === pack).map((m) => m.id)),
     );
   return all<Offer>("SELECT * FROM mission_offers WHERE active=1");
@@ -90,63 +128,145 @@ export function hasMissionAccess(user: string, slug?: string) {
   )
     return true;
   return !!get(
-    `SELECT 1 FROM enrollments WHERE user_id=? AND status IN ('active','completed') AND starts<=? AND deadline>? ${slug ? "AND slug=?" : ""}`,
+    `SELECT 1 FROM enrollments e JOIN mission_orders o ON o.id=e.order_id WHERE (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?)) AND e.status IN ('active','completed') AND o.status='paid' AND e.starts<=? ${slug ? "AND e.slug=?" : ""}`,
     user,
-    now(),
+    user,
     now(),
     ...(slug ? [slug] : []),
   );
 }
-export function missionWallet(user: string) {
-  const entries = all<{
-    id: string;
-    amount: number;
-    remaining: number;
-    currency: string;
-    reason: string;
-    expires: number | null;
-    created: number;
-  }>(
-    "SELECT * FROM mission_wallet_entries WHERE user_id=? ORDER BY created DESC",
+function ownedOrders(user: string) {
+  return all<Order>(
+    "SELECT * FROM mission_orders o WHERE o.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=o.id AND a.user_id=?) OR EXISTS(SELECT 1 FROM mission_gift_viewers v WHERE v.order_id=o.id AND v.user_id=?) ORDER BY o.created DESC LIMIT 100",
+    user,
+    user,
     user,
   );
-  const reserved = get<{ n: number }>(
-    "SELECT COALESCE(SUM(a.amount),0) n FROM mission_wallet_allocations a JOIN mission_orders o ON o.id=a.order_id WHERE o.user_id=? AND o.status='pending'",
+}
+function rewards(user: string) {
+  return all<Reward>(
+    `SELECT DISTINCT r.* FROM mission_rewards r JOIN enrollments e ON e.id=r.enrollment_id WHERE r.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?) ORDER BY r.created DESC`,
     user,
-  )!.n;
-  const balance = entries
-    .filter((e) => e.amount > 0 && (!e.expires || e.expires > now()))
-    .reduce((n, e) => n + e.remaining, 0);
+    user,
+  ).map((r) => ({
+    id: r.id,
+    code: r.promotion_id ? r.code : null,
+    percent: 25 as const,
+    expires: r.expires,
+    used: r.status === "used" || !!r.used_order,
+    status: r.status,
+  }));
+}
+function view(o: Order, user: string) {
+  const gift =
+    o.kind === "gift" &&
+    (o.user_id === user ||
+      !!get(
+        "SELECT 1 FROM mission_gift_viewers WHERE user_id=? AND order_id=?",
+        user,
+        o.id,
+      ))
+      ? get<{ code: string; redeemed_by: string | null }>(
+          "SELECT * FROM mission_gifts WHERE order_id=?",
+          o.id,
+        )
+      : undefined;
+  const giftConsent =
+    o.kind === "gift"
+      ? get<{
+          redeemed_by: string | null;
+          waiver_at: number | null;
+          waiver_text: string | null;
+        }>(
+          "SELECT redeemed_by,waiver_at,waiver_text FROM mission_gifts WHERE order_id=?",
+          o.id,
+        )
+      : undefined;
+  const receiptWaiver =
+    giftConsent?.redeemed_by === user ? giftConsent.waiver_text : o.waiver_text;
+  const receiptWaiverAt =
+    giftConsent?.redeemed_by === user ? giftConsent.waiver_at : o.waiver_at;
   return {
-    amountMinor: balance,
-    currency: "eur",
-    display: money(balance),
-    available: Math.max(0, balance - reserved),
-    reserved,
-    entries,
+    id: o.id,
+    slug: o.slug,
+    status: o.status,
+    kind: o.kind,
+    waiver_at: o.waiver_at,
+    paid_at: o.paid_at,
+    canWithdraw:
+      (o.user_id === user ||
+        (!!get(
+          "SELECT 1 FROM mission_access WHERE user_id=? AND order_id=?",
+          user,
+          o.id,
+        ) &&
+          o.kind === "self") ||
+        !!get(
+          "SELECT 1 FROM mission_gift_viewers WHERE user_id=? AND order_id=?",
+          user,
+          o.id,
+        )) &&
+      !get(
+        "SELECT 1 FROM mission_gifts WHERE order_id=? AND waiver_at IS NOT NULL",
+        o.id,
+      ) &&
+      ["paid", "withdrawal_pending"].includes(o.status) &&
+      !o.waiver_at &&
+      !!o.paid_at &&
+      now() <= o.paid_at + 14 * 86400,
+    receipt: o.paid_at
+      ? {
+          mission: offer(o.slug).title,
+          waiver: receiptWaiver,
+          waiverAt: receiptWaiverAt,
+          guarantee: "No official certificate or exam guarantee.",
+          reward: "Finish a Mission → 25% off your next one, issued by Stripe.",
+        }
+      : null,
+    stripe: o.receipt_json
+      ? ({
+          ...JSON.parse(o.receipt_json),
+          refundStatus: o.refund_status,
+        } as StripePanel)
+      : null,
+    gift: gift
+      ? {
+          code: gift.code,
+          link: `${appUrl()}/redeem?code=${gift.code}`,
+          redeemed: !!gift.redeemed_by,
+        }
+      : null,
   };
 }
-export const money = (n: number) =>
-  new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(
-    n / 100,
-  );
+export function missionReceipts(user: string) {
+  return {
+    orders: ownedOrders(user).map((o) => view(o, user)),
+    rewards: rewards(user),
+  };
+}
 export function missionState(user: string, slug: string) {
   const m = offer(slug);
   return {
     mission: m,
     checkpoints: JSON.parse(m.checkpoints) as string[],
+    completedCheckpoints: (JSON.parse(m.checkpoints) as string[]).filter((id) =>
+      get(
+        "SELECT 1 FROM goal_progress WHERE user_id=? AND mission=? AND completed IS NOT NULL",
+        user,
+        id,
+      ),
+    ).length,
     enrollment:
       get<Enrollment>(
-        "SELECT * FROM enrollments WHERE user_id=? AND slug=? ORDER BY starts DESC LIMIT 1",
-        user,
+        `SELECT e.* FROM enrollments e WHERE e.slug=? AND (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?)) ORDER BY e.starts DESC LIMIT 1`,
         slug,
+        user,
+        user,
       ) || null,
-    orders: all<Order>(
-      "SELECT * FROM mission_orders WHERE user_id=? AND slug=? ORDER BY created DESC LIMIT 5",
-      user,
-      slug,
-    ),
-    wallet: missionWallet(user),
+    orders: ownedOrders(user)
+      .filter((o) => o.slug === slug)
+      .map((o) => view(o, user)),
+    rewards: rewards(user),
     access: hasMissionAccess(user, slug),
     enabled: missionsEnabled(),
     demo: missionDemo(),
@@ -156,87 +276,53 @@ export function missionState(user: string, slug: string) {
     },
   };
 }
-function fulfill(o: Order, email: string | null, pi: string | null) {
-  if (o.status === "paid") return;
-  if (o.status !== "pending")
-    fail("PAYMENT_REVIEW", "This payment needs review.", 409);
-  const m = offer(o.slug),
-    start = o.waiver_at ? now() : now() + MONETIZATION.withdrawalDays * 86400;
-  const allocations = all<{ entry_id: string; amount: number }>(
-    "SELECT * FROM mission_wallet_allocations WHERE order_id=?",
-    o.id,
-  );
-  for (const a of allocations) {
-    if (
-      !get(
-        "SELECT 1 FROM mission_wallet_entries WHERE id=? AND remaining>=?",
-        a.entry_id,
-        a.amount,
-      )
-    )
-      fail("WALLET_REVIEW", "Reserved credit needs review.", 409);
-    run(
-      "UPDATE mission_wallet_entries SET remaining=remaining-? WHERE id=?",
-      a.amount,
-      a.entry_id,
-    );
-  }
-  if (o.applied)
-    run(
-      "INSERT OR IGNORE INTO mission_wallet_entries VALUES(?,?,?,0,?,'spend',?,NULL,?)",
-      randomUUID(),
-      o.user_id,
-      -o.applied,
-      o.currency,
-      `spend:${o.id}`,
-      now(),
-    );
+export function pricingPreview(country: string) {
+  return {
+    country,
+    currency: "eur",
+    missions: missionCatalog().map((m) => ({
+      slug: m.slug,
+      amountMinor: m.amount,
+      currency: m.currency,
+      display: money(m.amount),
+    })),
+    note: "Prices are in EUR. Stripe Checkout offers eligible local currencies and payment methods; Stripe determines the exchange rate.",
+  };
+}
+function attachCustomer(user: string, customer: string, email: string | null) {
   run(
-    "UPDATE mission_orders SET status='paid',paid_at=?,email=?,payment_intent=? WHERE id=?",
-    now(),
+    "INSERT INTO mission_customers VALUES(?,?,?) ON CONFLICT(user_id,customer) DO UPDATE SET email=COALESCE(excluded.email,mission_customers.email)",
+    user,
+    customer,
     email,
-    pi,
-    o.id,
   );
   run(
-    "INSERT OR IGNORE INTO enrollments(id,user_id,slug,order_id,starts,deadline) VALUES(?,?,?,?,?,?)",
+    "UPDATE users SET customer=? WHERE id=? AND customer IS NULL AND NOT EXISTS(SELECT 1 FROM users WHERE customer=?)",
+    customer,
+    user,
+    customer,
+  );
+}
+function grant(o: Order, user: string, waiverAt: number | null) {
+  const start = waiverAt ? now() : (o.paid_at || now()) + 14 * 86400;
+  run(
+    "INSERT OR IGNORE INTO enrollments(id,user_id,slug,order_id,starts,deadline) VALUES(?,?,?,?,?,0)",
     randomUUID(),
-    o.user_id,
+    user,
     o.slug,
     o.id,
     start,
-    start + m.days * 86400,
   );
-  run(
-    "INSERT OR IGNORE INTO mission_confirmations(order_id,receipt) VALUES(?,?)",
-    o.id,
-    JSON.stringify({
-      mission: m.title,
-      amount: money(o.amount),
-      wallet: money(o.applied),
-      paid: money(o.amount - o.applied),
-      date: now(),
-      waiver: o.waiver_text,
-      waiverAt: o.waiver_at,
-      reward: m.reward
-        ? `${money(m.reward)} internal credit for completing every checkpoint before the deadline. Expires after 12 months; non-transferable and non-cashable.`
-        : "No completion credit.",
-      guarantee: "No official certification or outcome guarantee.",
-      withdrawal: "/account/withdraw",
-      emailDelivery: "Not configured in this sandbox demo.",
-    }),
-  );
-  markCheckpointComplete(o.user_id);
+  run("INSERT OR IGNORE INTO mission_access VALUES(?,?)", user, o.id);
 }
 export function markCheckpointComplete(user: string) {
   for (const e of all<Enrollment>(
-    "SELECT * FROM enrollments WHERE user_id=? AND status='active' AND starts<=? AND deadline>?",
+    `SELECT e.* FROM enrollments e JOIN mission_orders o ON o.id=e.order_id WHERE o.status='paid' AND e.status IN ('active','completed') AND e.starts<=? AND (e.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.user_id=? AND a.order_id=e.order_id))`,
+    now(),
     user,
-    now(),
-    now(),
+    user,
   )) {
-    const m = offer(e.slug),
-      ids = JSON.parse(m.checkpoints) as string[];
+    const ids = JSON.parse(offer(e.slug).checkpoints) as string[];
     if (
       !ids.every((id) =>
         get(
@@ -248,155 +334,308 @@ export function markCheckpointComplete(user: string) {
     )
       continue;
     run(
-      "UPDATE enrollments SET status='completed',completed=?,reward_issued=1 WHERE id=?",
+      "UPDATE enrollments SET status='completed',completed=? WHERE id=?",
       now(),
       e.id,
     );
-    if (m.reward) {
-      const expiry = new Date();
-      expiry.setUTCMonth(
-        expiry.getUTCMonth() + MONETIZATION.rebateCreditExpiryMonths,
-      );
-      run(
-        "INSERT OR IGNORE INTO mission_wallet_entries VALUES(?,?,?,?,?,'completion_rebate',?,?,?)",
-        randomUUID(),
-        user,
-        m.reward,
-        m.reward,
-        m.currency,
-        `reward:${e.id}`,
-        Math.floor(expiry.getTime() / 1000),
-        now(),
-      );
-    }
+    run(
+      "INSERT OR IGNORE INTO mission_rewards(id,enrollment_id,user_id,code,expires,created) VALUES(?,?,?,?,?,?)",
+      randomUUID(),
+      e.id,
+      e.user_id,
+      code("FINISH"),
+      now() + 180 * 86400,
+      now(),
+    );
   }
 }
-export async function syncMissionOrders(user: string) {
-  if (
-    !get(
-      "SELECT 1 FROM mission_orders WHERE user_id=? AND session_id IS NOT NULL",
-      user,
-    )
-  )
-    return;
-  await lock(user, async (commit) => {
-    const s = stripe(),
-      customer = get<{ customer: string }>(
-        "SELECT customer FROM users WHERE id=?",
-        user,
-      )?.customer;
-    for (const o of all<Order>(
-      "SELECT * FROM mission_orders WHERE user_id=? AND session_id IS NOT NULL AND status IN ('pending','paid')",
-      user,
-    )) {
-      const x = await s.checkout.sessions.retrieve(o.session_id!, {
-        expand: ["payment_intent.latest_charge"],
-      });
-      if (
-        x.livemode ||
-        x.mode !== "payment" ||
-        x.customer !== customer ||
-        x.client_reference_id !== user ||
-        x.metadata?.orderId !== o.id ||
-        x.metadata?.userId !== user
-      )
-        fail("PAYMENT_REVIEW", "Payment ownership needs review.", 409);
-      if (x.status === "expired") {
-        commit(() =>
-          run(
-            "UPDATE mission_orders SET status='expired' WHERE id=? AND status='pending'",
-            o.id,
-          ),
+export async function issueMissionRewards(user: string) {
+  const pending = all<Reward>(
+    `SELECT r.* FROM mission_rewards r JOIN enrollments e ON e.id=r.enrollment_id WHERE r.status='pending' AND (r.user_id=? OR EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=e.order_id AND a.user_id=?))`,
+    user,
+    user,
+  );
+  for (const r of pending) {
+    await lock(r.user_id, async (commit) => {
+      const fresh = get<Reward>(
+        "SELECT * FROM mission_rewards WHERE id=?",
+        r.id,
+      )!;
+      if (fresh.status !== "pending") return;
+      const s = stripe();
+      let customer =
+        r.customer ||
+        get<{ customer: string | null }>(
+          "SELECT customer FROM users WHERE id=?",
+          r.user_id,
+        )?.customer;
+      if (!customer) {
+        customer = (
+          await s.customers.create(
+            { metadata: { userId: r.user_id } },
+            { idempotencyKey: `reward:${r.id}:customer` },
+          )
+        ).id;
+        commit(() => attachCustomer(r.user_id, customer!, null));
+      }
+      try {
+        await s.coupons.create(
+          {
+            id: "PLAYTALK_FINISHER_25",
+            percent_off: 25,
+            duration: "once",
+            name: "PlayTalk Mission finisher",
+          },
+          { idempotencyKey: "playtalk:finisher25:coupon:v1" },
         );
-        continue;
+      } catch (e) {
+        const existing = await s.coupons.retrieve("PLAYTALK_FINISHER_25");
+        if (
+          existing.deleted ||
+          existing.percent_off !== 25 ||
+          existing.duration !== "once"
+        )
+          throw e;
       }
-      if (x.status !== "complete" || x.payment_status !== "paid") continue;
-      const pi = x.payment_intent as Stripe.PaymentIntent,
-        c = pi?.latest_charge as Stripe.Charge,
-        items = await s.checkout.sessions.listLineItems(x.id, { limit: 2 });
-      if (
-        x.currency !== o.currency ||
-        x.amount_total !== o.amount - o.applied ||
-        x.total_details?.amount_discount !== o.applied ||
-        items.has_more ||
-        items.data.length !== 1 ||
-        items.data[0].quantity !== 1 ||
-        items.data[0].price?.unit_amount !== o.amount ||
-        pi?.status !== "succeeded" ||
-        pi.livemode ||
-        pi.currency !== o.currency ||
-        pi.customer !== customer ||
-        pi.amount_received !== o.amount - o.applied ||
-        !c?.paid ||
-        !c.captured ||
-        c.livemode ||
-        c.amount !== o.amount - o.applied ||
-        c.currency !== o.currency ||
-        c.customer !== customer ||
-        c.payment_intent !== pi.id
-      )
-        fail("PAYMENT_REVIEW", "Payment amount needs review.", 409);
-      if (c.disputed || c.amount_refunded) {
-        commit(() => {
-          run(
-            "UPDATE mission_orders SET status=? WHERE id=?",
-            c.disputed ? "disputed" : "refunded",
-            o.id,
+      const p = await s.promotionCodes.create(
+        {
+          promotion: { type: "coupon", coupon: "PLAYTALK_FINISHER_25" },
+          customer,
+          code: r.code,
+          max_redemptions: 1,
+          expires_at: r.expires,
+          metadata: { rewardId: r.id, userId: r.user_id },
+        },
+        { idempotencyKey: `reward:${r.id}:promotion` },
+      );
+      commit(() => {
+        run(
+          "UPDATE mission_rewards SET customer=?,promotion_id=?,status='available' WHERE id=?",
+          customer!,
+          p.id,
+          r.id,
+        );
+        run(
+          "UPDATE enrollments SET reward_issued=1 WHERE id=?",
+          r.enrollment_id,
+        );
+      });
+    });
+  }
+}
+function idOf(v: string | { id: string } | null | undefined) {
+  return typeof v === "string" ? v : v?.id || null;
+}
+async function verify(o: Order) {
+  const s = stripe(),
+    x = await s.checkout.sessions.retrieve(o.session_id!, {
+      expand: ["payment_intent.latest_charge", "discounts.promotion_code"],
+    });
+  const customer = idOf(x.customer);
+  if (
+    x.livemode ||
+    x.mode !== "payment" ||
+    x.client_reference_id !== o.user_id ||
+    x.metadata?.orderId !== o.id ||
+    x.metadata?.userId !== o.user_id ||
+    (o.customer && customer && customer !== o.customer)
+  )
+    fail("PAYMENT_REVIEW", "Payment ownership needs review.", 409);
+  if (x.status === "expired") return { status: "cancelled" as const, customer };
+  if (x.status !== "complete" || x.payment_status !== "paid")
+    return { status: "pending" as const, customer };
+  if (!customer) fail("PAYMENT_REVIEW", "Paid customer is missing.", 409);
+  const pi = x.payment_intent as Stripe.PaymentIntent,
+    c = pi?.latest_charge as Stripe.Charge,
+    items = await s.checkout.sessions.listLineItems(x.id, { limit: 2 }),
+    discount = x.total_details?.amount_discount || 0;
+  if (
+    x.currency !== o.currency ||
+    x.amount_subtotal !== o.amount ||
+    x.amount_total !== o.amount - discount ||
+    items.has_more ||
+    items.data.length !== 1 ||
+    items.data[0].quantity !== 1 ||
+    items.data[0].price?.unit_amount !== o.amount ||
+    !Number.isSafeInteger(discount) ||
+    discount < 0 ||
+    discount > o.amount ||
+    pi?.status !== "succeeded" ||
+    pi.livemode ||
+    pi.currency !== x.currency ||
+    idOf(pi.customer) !== customer ||
+    pi.amount_received !== x.amount_total ||
+    !c?.paid ||
+    !c.captured ||
+    c.livemode ||
+    c.amount !== x.amount_total ||
+    c.currency !== x.currency ||
+    idOf(c.customer) !== customer ||
+    c.payment_intent !== pi.id
+  )
+    fail("PAYMENT_REVIEW", "Payment amount needs review.", 409);
+  const refunds = await s.refunds.list({ charge: c.id, limit: 100 });
+  if (refunds.has_more)
+    fail("PAYMENT_REVIEW", "Refund history needs review.", 409);
+  const returned = refunds.data
+    .filter((r) =>
+      ["succeeded", "pending", "requires_action"].includes(r.status || ""),
+    )
+    .reduce((n, r) => n + r.amount, 0);
+  if (returned > c.amount)
+    fail("PAYMENT_REVIEW", "Refund amount needs review.", 409);
+  const promo = x.discounts?.map((d) => d.promotion_code).find(Boolean),
+    promotion = typeof promo === "object" && promo ? promo.code : null;
+  const presentment = x.presentment_details || pi.presentment_details;
+  const panel: StripePanel = {
+    amount: presentment?.presentment_amount ?? c.amount,
+    currency: presentment?.presentment_currency ?? c.currency,
+    method: c.payment_method_details?.type || "unknown",
+    tax: x.total_details?.amount_tax || 0,
+    taxCurrency: x.currency || o.currency,
+    promotion,
+    receiptUrl: c.receipt_url || null,
+    reference: x.id.slice(-8),
+    refundStatus: refunds.data[0]?.status || null,
+  };
+  return {
+    status: c.disputed
+      ? ("disputed" as const)
+      : returned >= c.amount
+        ? ("refunded" as const)
+        : returned
+          ? ("partially_refunded" as const)
+          : ("paid" as const),
+    customer,
+    email: x.customer_details?.email?.trim().toLowerCase() || null,
+    pi: pi.id,
+    panel,
+    discount,
+    session: x,
+    charge: c,
+  };
+}
+function fulfill(o: Order, result: Awaited<ReturnType<typeof verify>>) {
+  if (!result.panel || !result.pi || !result.customer) return;
+  attachCustomer(o.user_id, result.customer, result.email || null);
+  run(
+    "UPDATE mission_orders SET status=?,customer=?,email=?,payment_intent=?,paid_at=COALESCE(paid_at,?),reference=?,receipt_json=?,refund_status=? WHERE id=?",
+    result.status,
+    result.customer,
+    result.email || null,
+    result.pi,
+    now(),
+    result.panel.reference,
+    JSON.stringify(result.panel),
+    result.panel.refundStatus,
+    o.id,
+  );
+  if (result.status !== "paid") {
+    run("UPDATE enrollments SET status='withdrawn' WHERE order_id=?", o.id);
+    return;
+  }
+  if (o.promotion_id)
+    run(
+      "UPDATE mission_rewards SET status='used',used_order=? WHERE promotion_id=?",
+      o.id,
+      o.promotion_id,
+    );
+  run(
+    "UPDATE enrollments SET status=CASE WHEN completed IS NULL THEN 'active' ELSE 'completed' END WHERE order_id=? AND status='withdrawn'",
+    o.id,
+  );
+  const paid = { ...o, paid_at: o.paid_at || now() };
+  if (o.kind === "gift")
+    run(
+      "INSERT OR IGNORE INTO mission_gifts(order_id,code) VALUES(?,?)",
+      o.id,
+      code("GIFT"),
+    );
+  else grant(paid, o.user_id, o.waiver_at);
+  markCheckpointComplete(o.user_id);
+}
+export async function syncMissionOrders(user: string) {
+  const list = ownedOrders(user).filter(
+    (o) =>
+      o.session_id &&
+      [
+        "pending",
+        "paid",
+        "partially_refunded",
+        "refunded",
+        "withdrawn",
+        "disputed",
+        "withdrawal_pending",
+      ].includes(o.status),
+  );
+  for (const owner of new Set(list.map((o) => o.user_id)))
+    await lock(owner, async (commit) => {
+      for (const o of list.filter((o) => o.user_id === owner)) {
+        if (o.status === "withdrawal_pending") continue;
+        if (o.status === "withdrawn" && o.refund_id) {
+          if (o.refund_status === "succeeded") continue;
+          const refund = await stripe().refunds.retrieve(o.refund_id);
+          if (
+            refund.id !== o.refund_id ||
+            (refund.payment_intent &&
+              idOf(refund.payment_intent) !== o.payment_intent)
+          )
+            fail("PAYMENT_REVIEW", "Refund ownership needs review.", 409);
+          commit(() => {
+            run(
+              "UPDATE mission_orders SET refund_status=? WHERE id=?",
+              refund.status || "pending",
+              o.id,
+            );
+            if (refund.status === "failed" || refund.status === "canceled") {
+              run("UPDATE mission_orders SET status='paid' WHERE id=?", o.id);
+              run(
+                "UPDATE enrollments SET status=CASE WHEN completed IS NULL THEN 'active' ELSE 'completed' END WHERE order_id=?",
+                o.id,
+              );
+            }
+          });
+          continue;
+        }
+        const result = await verify(o);
+        if (result.status === "cancelled")
+          commit(() =>
+            run(
+              "UPDATE mission_orders SET status='cancelled' WHERE id=? AND status='pending'",
+              o.id,
+            ),
           );
-          run(
-            "UPDATE enrollments SET status='withdrawn' WHERE order_id=?",
-            o.id,
-          );
-          run(
-            "UPDATE mission_wallet_entries SET remaining=0 WHERE ref IN (SELECT 'reward:'||id FROM enrollments WHERE order_id=?)",
-            o.id,
-          );
-        });
-        continue;
+        else if (result.status !== "pending") commit(() => fulfill(o, result));
       }
-      commit(() => fulfill(o, x.customer_details?.email || null, pi.id));
-    }
-  });
+    });
+  await issueMissionRewards(user);
 }
 export async function checkoutMission(
   user: string,
   input: {
     missionSlug: string;
-    useWalletCredit: boolean;
     waiverAccepted: boolean;
     waiverTextVersion: string;
+    recipientEmail?: string;
+    message?: string;
+    useWalletCredit?: boolean;
   },
 ) {
-  if (!missionsEnabled())
-    fail("MISSIONS_DISABLED", "Mission purchases are not enabled.", 503);
-  if (!missionDemo())
+  if (!missionsEnabled() || !missionDemo())
     fail(
-      "LAUNCH_SETUP",
-      "Live checkout needs Stripe Tax, email delivery and reviewed terms. This build supports sandbox demonstrations.",
+      "MISSIONS_DISABLED",
+      "Stripe sandbox Mission purchases are not enabled.",
       503,
     );
   if (input.waiverTextVersion !== MONETIZATION.waiverTextVersion)
-    fail("TERMS_CHANGED", "Reload the current Mission terms.", 409);
-  const m = offer(input.missionSlug);
+    fail("TERMS_CHANGED", "Reload the current terms.", 409);
+  const m = offer(input.missionSlug),
+    kind = input.recipientEmail ? "gift" : "self";
   await syncMissionOrders(user);
   return lock(user, async (commit) => {
-    if (hasMissionAccess(user, m.slug)) return { completed: true };
+    if (kind === "self" && hasMissionAccess(user, m.slug))
+      return { completed: true };
     const s = stripe();
-    let customer = get<{ customer: string | null }>(
-      "SELECT customer FROM users WHERE id=?",
-      user,
-    )?.customer;
-    if (!customer) {
-      customer = (
-        await s.customers.create(
-          { metadata: { userId: user } },
-          { idempotencyKey: `customer-${user}` },
-        )
-      ).id;
-      commit(() =>
-        run("UPDATE users SET customer=? WHERE id=?", customer!, user),
-      );
-    }
     let o = get<Order>(
       "SELECT * FROM mission_orders WHERE user_id=? AND status='pending' ORDER BY created DESC LIMIT 1",
       user,
@@ -404,115 +643,142 @@ export async function checkoutMission(
     if (
       o &&
       (o.slug !== m.slug ||
-        !!o.waiver_at !== input.waiverAccepted ||
-        !!o.applied !==
-          (input.useWalletCredit && missionWallet(user).amountMinor > 0))
+        o.kind !== kind ||
+        o.recipient_email !== (input.recipientEmail?.toLowerCase() || null) ||
+        (kind === "self" && !!o.waiver_at !== input.waiverAccepted))
     )
       fail(
         "CHECKOUT_PENDING",
-        "Finish or cancel the open payment before changing its terms.",
+        "Finish or cancel your open checkout before changing its terms.",
         409,
       );
     if (!o) {
-      const id = randomUUID();
+      const r = get<Reward>(
+        `SELECT r.* FROM mission_rewards r JOIN mission_customers mc ON mc.customer=r.customer WHERE mc.user_id=? AND r.status='available' AND r.expires>? AND r.promotion_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM mission_orders o WHERE o.promotion_id=r.promotion_id AND o.status='pending') ORDER BY r.created LIMIT 1`,
+        user,
+        now(),
+      );
+      let usable = r;
+      if (r) {
+        const remote = await s.promotionCodes.retrieve(r.promotion_id!);
+        if (!remote.active || remote.times_redeemed > 0) {
+          commit(() =>
+            run("UPDATE mission_rewards SET status='used' WHERE id=?", r.id),
+          );
+          usable = undefined;
+        }
+      }
+      const customer =
+          usable?.customer ||
+          get<{ customer: string }>(
+            "SELECT customer FROM mission_customers WHERE user_id=? ORDER BY rowid DESC LIMIT 1",
+            user,
+          )?.customer ||
+          get<{ customer: string | null }>(
+            "SELECT customer FROM users WHERE id=?",
+            user,
+          )?.customer ||
+          null,
+        id = randomUUID();
       commit(() => {
-        const applied = input.useWalletCredit
-          ? Math.min(m.amount, missionWallet(user).available)
-          : 0;
-        run(
-          "INSERT INTO mission_orders(id,user_id,slug,amount,currency,applied,expires,waiver_at,waiver_text,waiver_version,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        if (
+          usable?.promotion_id &&
+          get(
+            "SELECT 1 FROM mission_orders WHERE promotion_id=? AND status='pending'",
+            usable.promotion_id,
+          )
+        )
+          fail(
+            "CHECKOUT_PENDING",
+            "Your reward is reserved by another checkout.",
+            409,
+          );
+        return run(
+          "INSERT INTO mission_orders(id,user_id,slug,amount,currency,expires,waiver_at,waiver_text,waiver_version,created,customer,kind,recipient_email,message,promotion_id,pricing_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,2)",
           id,
           user,
           m.slug,
           m.amount,
           m.currency,
-          applied,
           now() + 3600,
-          input.waiverAccepted ? now() : null,
-          input.waiverAccepted ? MONETIZATION.waiverText : null,
+          kind === "self" && input.waiverAccepted ? now() : null,
+          kind === "self" && input.waiverAccepted
+            ? MONETIZATION.waiverText
+            : null,
           MONETIZATION.waiverTextVersion,
           now(),
+          customer,
+          kind,
+          input.recipientEmail?.toLowerCase() || null,
+          input.message || null,
+          usable?.promotion_id || null,
         );
-        let needed = applied;
-        for (const e of all<{ id: string; remaining: number; held: number }>(
-          "SELECT e.id,e.remaining,COALESCE((SELECT SUM(a.amount) FROM mission_wallet_allocations a JOIN mission_orders o ON o.id=a.order_id WHERE a.entry_id=e.id AND o.status='pending'),0) held FROM mission_wallet_entries e WHERE e.user_id=? AND e.amount>0 AND (e.expires IS NULL OR e.expires>?) ORDER BY e.expires",
-          user,
-          now(),
-        )) {
-          const n = Math.min(needed, e.remaining - e.held);
-          if (n > 0) {
-            run(
-              "INSERT INTO mission_wallet_allocations VALUES(?,?,?)",
-              id,
-              e.id,
-              n,
-            );
-            needed -= n;
-          }
-        }
-        if (needed)
-          fail("WALLET_REVIEW", "Credit is reserved by another payment.", 409);
       });
       o = get<Order>("SELECT * FROM mission_orders WHERE id=?", id)!;
     }
-    if (o.applied === o.amount) {
-      commit(() => fulfill(o!, null, null));
-      return { completed: true, orderId: o.id };
-    }
+    if (o.expires <= now() + 1860 && !o.session_id)
+      fail(
+        "CHECKOUT_PENDING",
+        "Cancel this expired payment attempt and start again.",
+        409,
+      );
     if (o.session_id && o.url) return { url: o.url, orderId: o.id };
-    let coupon: string | undefined;
-    if (o.applied)
-      coupon = (
-        await s.coupons.create(
-          {
-            amount_off: o.applied,
-            currency: o.currency,
-            duration: "once",
-            max_redemptions: 1,
-            metadata: { orderId: o.id },
-          },
-          { idempotencyKey: `order:${o.id}:coupon` },
-        )
-      ).id;
+    const metadata = {
+      userId: user,
+      orderId: o.id,
+      kind,
+      missionSlug: m.slug,
+      ...(o.recipient_email ? { recipientEmail: o.recipient_email } : {}),
+    };
     const x = await s.checkout.sessions.create(
       {
         mode: "payment",
-        customer,
+        ...(o.customer
+          ? {
+              customer: o.customer,
+              customer_update: { address: "auto" as const },
+            }
+          : { customer_creation: "always" as const }),
         client_reference_id: user,
-        metadata: { userId: user, orderId: o.id },
-        payment_intent_data: { metadata: { userId: user, orderId: o.id } },
-        /* shortcut: sandbox only until merchant Tax settings and confirmation email are configured. */ automatic_tax:
-          { enabled: false },
-        adaptive_pricing: { enabled: false },
+        metadata,
+        payment_intent_data: { metadata },
+        automatic_tax: { enabled: process.env.STRIPE_TAX_ENABLED === "true" },
+        billing_address_collection: "auto",
         line_items: [
           {
             quantity: 1,
             price_data: {
-              currency: o.currency,
-              unit_amount: o.amount,
+              currency: m.currency,
+              unit_amount: m.amount,
               tax_behavior: "inclusive",
               product_data: {
-                name: `PlayTalk · ${m.title}`,
-                description: `${m.days} days. One-time payment. ${m.reward ? money(m.reward) + " internal completion credit. " : ""}No official certificate or guarantee. Sandbox demo; no real charge.`,
+                name: `PlayTalk · ${m.title}${kind === "gift" ? " · Gift" : ""}`,
+                description:
+                  "Yours forever. AI practice included with daily fair-use limits. No subscription. No official exam guarantee.",
               },
             },
           },
         ],
-        ...(coupon ? { discounts: [{ coupon }] } : {}),
-        success_url: `${appUrl()}/missions/${m.slug}/welcome`,
+        ...(o.promotion_id
+          ? { discounts: [{ promotion_code: o.promotion_id }] }
+          : { allow_promotion_codes: true }),
+        success_url: `${appUrl()}/missions/${m.slug}/welcome?order=${o.id}`,
         cancel_url: `${appUrl()}/missions/${m.slug}?cancelled=1`,
         expires_at: o.expires,
       },
-      { idempotencyKey: `order:${o.id}:checkout` },
+      { idempotencyKey: `order:${o.id}:checkout:v2` },
     );
-    commit(() =>
+    commit(() => {
       run(
-        "UPDATE mission_orders SET session_id=?,url=? WHERE id=?",
+        "UPDATE mission_orders SET session_id=?,url=?,customer=COALESCE(customer,?),reference=? WHERE id=?",
         x.id,
         x.url,
+        idOf(x.customer),
+        x.id.slice(-8),
         o!.id,
-      ),
-    );
+      );
+      if (idOf(x.customer)) attachCustomer(user, idOf(x.customer)!, null);
+    });
     return { url: x.url, orderId: o.id };
   });
 }
@@ -524,17 +790,14 @@ export async function cancelMissionCheckout(user: string, orderId: string) {
         orderId,
         user,
       ) || fail("NOT_FOUND", "Order not found.", 404);
+    if (o.status === "cancelled") return { cancelled: true };
     if (o.status !== "pending")
       fail("PAYMENT_STATE", "This order is already settled.", 409);
     if (o.session_id) {
       const s = stripe(),
         x = await s.checkout.sessions.retrieve(o.session_id);
       if (x.status === "complete")
-        fail(
-          "PAYMENT_PENDING",
-          "Payment completed; refresh to confirm it.",
-          409,
-        );
+        fail("PAYMENT_PENDING", "Payment completed; refresh its status.", 409);
       if (x.status === "open")
         await s.checkout.sessions.expire(
           x.id,
@@ -543,26 +806,130 @@ export async function cancelMissionCheckout(user: string, orderId: string) {
         );
     }
     commit(() =>
-      run("UPDATE mission_orders SET status='expired' WHERE id=?", o.id),
+      run("UPDATE mission_orders SET status='cancelled' WHERE id=?", o.id),
     );
     return { cancelled: true };
   });
+}
+export async function restorePurchase(
+  user: string,
+  input: { email: string; reference: string },
+) {
+  const matches = all<Order>(
+    "SELECT * FROM mission_orders WHERE reference=? AND lower(email)=? LIMIT 2",
+    input.reference.trim(),
+    input.email.trim().toLowerCase(),
+  );
+  if (matches.length !== 1)
+    fail(
+      "RESTORE_FAILED",
+      "Email and order reference could not be verified.",
+      404,
+    );
+  const o = matches[0];
+  if (!o.session_id)
+    fail("RESTORE_FAILED", "Purchase could not be verified.", 404);
+  return lock(o.user_id, async (commit) => {
+    const verified = await verify(o);
+    if (
+      verified.status !== "paid" ||
+      !("email" in verified) ||
+      verified.email !== input.email.trim().toLowerCase()
+    )
+      fail(
+        "RESTORE_FAILED",
+        "Purchase is not paid or email does not match.",
+        404,
+      );
+    commit(() => {
+      fulfill(o, verified);
+      if (o.kind === "self") {
+        run("INSERT OR IGNORE INTO mission_access VALUES(?,?)", user, o.id);
+        attachCustomer(user, verified.customer, verified.email);
+        run(
+          `INSERT INTO goal_progress SELECT ?,mission,outcome,attempts,support,completed FROM goal_progress WHERE user_id=? ON CONFLICT(user_id,mission) DO UPDATE SET completed=COALESCE(goal_progress.completed,excluded.completed)`,
+          user,
+          o.user_id,
+        );
+      } else
+        run(
+          "INSERT OR IGNORE INTO mission_gift_viewers VALUES(?,?)",
+          user,
+          o.id,
+        );
+    });
+    return { restored: true, missionSlug: o.slug };
+  });
+}
+export async function redeemGift(
+  user: string,
+  input: { code: string; waiverAccepted: boolean; waiverTextVersion: string },
+) {
+  if (input.waiverTextVersion !== MONETIZATION.waiverTextVersion)
+    fail("TERMS_CHANGED", "Reload the current terms.", 409);
+  const g =
+    get<{ order_id: string; redeemed_by: string | null }>(
+      "SELECT * FROM mission_gifts WHERE code=?",
+      input.code.trim().toUpperCase(),
+    ) || fail("GIFT_INVALID", "Gift code was not found.", 404);
+  const o = get<Order>("SELECT * FROM mission_orders WHERE id=?", g.order_id)!;
+  await syncMissionOrders(o.user_id);
+  return lock(o.user_id, async (commit) =>
+    commit(() => {
+      const gift = get<{ redeemed_by: string | null }>(
+        "SELECT * FROM mission_gifts WHERE order_id=?",
+        o.id,
+      )!;
+      if (gift.redeemed_by && gift.redeemed_by !== user)
+        fail("GIFT_USED", "This gift has already been redeemed.", 409);
+      if (
+        get<Order>("SELECT * FROM mission_orders WHERE id=?", o.id)!.status !==
+        "paid"
+      )
+        fail("GIFT_UNPAID", "This gift is not available.", 409);
+      if (!gift.redeemed_by) {
+        run(
+          "UPDATE mission_gifts SET redeemed_by=?,redeemed_at=?,waiver_at=?,waiver_text=? WHERE order_id=?",
+          user,
+          now(),
+          input.waiverAccepted ? now() : null,
+          input.waiverAccepted ? MONETIZATION.waiverText : null,
+          o.id,
+        );
+        grant(
+          { ...o, paid_at: now() },
+          user,
+          input.waiverAccepted ? now() : null,
+        );
+      }
+      return { redeemed: true, missionSlug: o.slug };
+    }),
+  );
 }
 export async function withdrawMission(user: string, orderId: string) {
   await syncMissionOrders(user);
   return lock(user, async (commit) => {
     const o =
       get<Order>(
-        "SELECT * FROM mission_orders WHERE id=? AND user_id=?",
+        "SELECT * FROM mission_orders o WHERE id=? AND (user_id=? OR (kind='self' AND EXISTS(SELECT 1 FROM mission_access a WHERE a.order_id=o.id AND a.user_id=?)) OR EXISTS(SELECT 1 FROM mission_gift_viewers v WHERE v.order_id=o.id AND v.user_id=?))",
         orderId,
         user,
+        user,
+        user,
       ) || fail("NOT_FOUND", "Order not found.", 404);
-    if (o.status === "withdrawn") return { withdrawn: true };
+    if (o.status === "withdrawn")
+      return { withdrawn: true, refundStatus: o.refund_status };
+    const giftWaived = get(
+      "SELECT 1 FROM mission_gifts WHERE order_id=? AND waiver_at IS NOT NULL",
+      o.id,
+    );
     if (
       !["paid", "withdrawal_pending"].includes(o.status) ||
       o.waiver_at ||
+      giftWaived ||
       !o.paid_at ||
-      now() > o.paid_at + MONETIZATION.withdrawalDays * 86400
+      now() > o.paid_at + 14 * 86400 ||
+      !o.payment_intent
     )
       fail(
         "WITHDRAWAL_UNAVAILABLE",
@@ -575,54 +942,26 @@ export async function withdrawMission(user: string, orderId: string) {
         o.id,
       ),
     );
-    if (o.payment_intent)
-      await stripe().refunds.create(
-        { payment_intent: o.payment_intent },
-        { idempotencyKey: `order:${o.id}:withdraw` },
-      );
+    const refund = await stripe().refunds.create(
+      { payment_intent: o.payment_intent },
+      { idempotencyKey: `order:${o.id}:withdraw` },
+    );
     commit(() => {
-      run("UPDATE mission_orders SET status='withdrawn' WHERE id=?", o.id);
-      run("UPDATE enrollments SET status='withdrawn' WHERE order_id=?", o.id);
-      for (const a of all<{ entry_id: string; amount: number }>(
-        "SELECT * FROM mission_wallet_allocations WHERE order_id=?",
+      run(
+        "UPDATE mission_orders SET status=?,refund_status=?,refund_id=? WHERE id=?",
+        refund.status === "failed" || refund.status === "canceled"
+          ? "paid"
+          : "withdrawn",
+        refund.status || "pending",
+        refund.id,
         o.id,
-      ))
-        run(
-          "UPDATE mission_wallet_entries SET remaining=remaining+? WHERE id=?",
-          a.amount,
-          a.entry_id,
-        );
-      if (o.applied)
-        run(
-          "INSERT OR IGNORE INTO mission_wallet_entries VALUES(?,?,?,0,?,'withdrawal_restore',?,NULL,?)",
-          randomUUID(),
-          user,
-          o.applied,
-          o.currency,
-          `withdraw:${o.id}`,
-          now(),
-        );
+      );
+      if (!["failed", "canceled"].includes(refund.status || ""))
+        run("UPDATE enrollments SET status='withdrawn' WHERE order_id=?", o.id);
     });
-    return { withdrawn: true };
+    return {
+      withdrawn: !["failed", "canceled"].includes(refund.status || ""),
+      refundStatus: refund.status,
+    };
   });
-}
-export function missionReceipts(user: string) {
-  return all<{
-    id: string;
-    status: string;
-    waiver_at: number | null;
-    paid_at: number | null;
-    receipt: string | null;
-  }>(
-    "SELECT o.id,o.status,o.waiver_at,o.paid_at,c.receipt FROM mission_orders o LEFT JOIN mission_confirmations c ON c.order_id=o.id WHERE o.user_id=? ORDER BY o.created DESC",
-    user,
-  ).map((o) => ({
-    ...o,
-    receipt: o.receipt ? JSON.parse(o.receipt) : null,
-    canWithdraw:
-      ["paid", "withdrawal_pending"].includes(o.status) &&
-      !o.waiver_at &&
-      !!o.paid_at &&
-      now() <= o.paid_at + MONETIZATION.withdrawalDays * 86400,
-  }));
 }
