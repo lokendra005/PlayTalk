@@ -371,6 +371,8 @@ it("gift payment gives a single-use code, and the buyer gets no learner access",
     waiverTextVersion: MONETIZATION.waiverTextVersion,
   });
   expect(hasMissionAccess(other, o.slug)).toBe(true);
+  await expect(redeemGift(other,{code:gift.code,waiverAccepted:true,waiverTextVersion:MONETIZATION.waiverTextVersion})).rejects.toThrow(/already.*redeemed/i);
+  expect(hasMissionAccess(other,o.slug)).toBe(true);
   await expect(
     redeemGift(createSession().user, {
       code: gift.code,

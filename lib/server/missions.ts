@@ -880,7 +880,7 @@ export async function redeemGift(
         "SELECT * FROM mission_gifts WHERE order_id=?",
         o.id,
       )!;
-      if (gift.redeemed_by && gift.redeemed_by !== user)
+      if (gift.redeemed_by)
         fail("GIFT_USED", "This gift has already been redeemed.", 409);
       if (
         get<Order>("SELECT * FROM mission_orders WHERE id=?", o.id)!.status !==
